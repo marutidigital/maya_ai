@@ -178,10 +178,103 @@ function PageTitle({icon: Icon, title}) {
 }
 
 export function Inbox({state, controller}) {
+  const [chats, setChats] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [thread, setThread] = useState([]);
+  const [reply, setReply] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [waError, setWaError] = useState('');
+  const waEnabled = !state.demo && state.data.connections.whatsapp;
+
+  async function loadChats() {
+    setBusy(true);
+    setWaError('');
+    try {
+      const res = await controller.whatsapp('whatsapp_conversations');
+      setChats(res.conversations || []);
+    } catch (err) {
+      setWaError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openChat(chat) {
+    setSelected(chat);
+    setBusy(true);
+    setWaError('');
+    try {
+      const res = await controller.whatsapp('whatsapp_messages', {conversation_id: chat.id});
+      setThread(res.messages || []);
+    } catch (err) {
+      setWaError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendReply(event) {
+    event.preventDefault();
+    if (!selected || !reply.trim()) return;
+    setBusy(true);
+    setWaError('');
+    try {
+      await controller.whatsapp('whatsapp_send', {
+        conversation_id: selected.id,
+        text: reply.trim(),
+        request_id: crypto.randomUUID()
+      });
+      setReply('');
+      const res = await controller.whatsapp('whatsapp_messages', {conversation_id: selected.id});
+      setThread(res.messages || []);
+    } catch (err) {
+      setWaError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const messages = state.data.messages.filter(message => state.filter === 'All' || message.channel === state.filter);
   return (
     <div className="workspace-page">
       <PageTitle icon={InboxIcon} title="Inbox" />
+      {waEnabled ? <section className="panel">
+        <div className="panel-heading">
+          <h2>B4U.Chat WhatsApp</h2>
+          <button className="button secondary" disabled={busy} onClick={() => void loadChats()}>
+            {busy ? 'Loading…' : chats.length ? 'Refresh chats' : 'Load WhatsApp chats'}
+          </button>
+        </div>
+        {waError ? <p className="notice" role="status">{waError}</p> : null}
+        {chats.length ? <ul className="record-list inbox-list">
+          {chats.map(chat => <li key={chat.id}>
+            <span className="record-icon"><MessageSquare size={17} aria-hidden="true" /></span>
+            <div className="grow">
+              <div className="message-title"><strong>{chat.name}</strong><span className="tag">{chat.status}</span></div>
+              <p>{chat.last_message_text || chat.phone}</p>
+            </div>
+            <button className="button secondary" onClick={() => void openChat(chat)}>
+              {selected?.id === chat.id ? 'Viewing' : 'Open'}
+            </button>
+          </li>)}
+        </ul> : <p className="empty">Click "Load WhatsApp chats" to sync live B4U.Chat conversations.</p>}
+        {selected ? <div style={{marginTop: '1rem'}}>
+          <div className="panel-heading"><h3>{selected.name}</h3><span className="tag">{selected.phone || selected.status}</span></div>
+          {thread.length ? <ul className="record-list inbox-list">
+            {thread.map(item => <li key={item.id}>
+              <div className="grow">
+                <div className="message-title"><strong>{item.direction === 'outbound' ? 'You / Bot' : selected.name}</strong><span className="tag">{item.direction}</span></div>
+                <p>{item.text}</p>
+              </div>
+            </li>)}
+          </ul> : <p className="empty">No messages loaded.</p>}
+          {canWrite(state, 'inbox') ? <form className="inline-form" onSubmit={sendReply} style={{marginTop: '0.75rem'}}>
+            <input type="text" value={reply} onChange={event => setReply(event.target.value)}
+              placeholder="Write a WhatsApp reply…" aria-label="WhatsApp reply" disabled={busy} />
+            <button className="button primary" type="submit" disabled={busy || !reply.trim()}>Send reply</button>
+          </form> : null}
+        </div> : null}
+      </section> : null}
       <section className="panel">
         <div className="panel-heading">
           <h2>Messages</h2>
@@ -209,6 +302,7 @@ const integrations = [
   ['openai', 'OpenAI assistant', Sparkles], ['search', 'Public web search', Globe2],
   ['transcription', 'ElevenLabs transcription', Mic], ['voice', 'ElevenLabs playback', AudioLines],
   ['ads', 'Meta Ads', ChartNoAxesColumnIncreasing], ['google', 'Google', CalendarDays],
+  ['whatsapp', 'B4U.Chat WhatsApp', MessageSquare],
   ['bridge', 'B4U.Chat inbound bridge', MessageSquare]
 ];
 

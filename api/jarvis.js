@@ -1,5 +1,5 @@
 import {clean, uuid, credentials, signatureOK, safeContext, summarize, CHANNELS, STAGES} from '../lib/core.js';
-import {ads, calendar, gmail} from '../lib/providers.js';
+import {ads, calendar, gmail, b4uConversations, b4uMessages, b4uSend} from '../lib/providers.js';
 import {createStore} from '../lib/store.js';
 import {createFollowups} from '../lib/followups.js';
 
@@ -122,7 +122,7 @@ export function createHandler(store = createStore(), followups, skills) {
           timezone: workspace.timezone, assistant_name: workspace.assistant_name}, role, connections});
         return res.json({workspace, ...await store.workspaceData(scope), role, connections: {
           ...connections, ads: Boolean(c.metaToken), google: Boolean(c.googleAccessToken),
-          bridge: Boolean(c.bridgeSecret)
+          bridge: Boolean(c.bridgeSecret), whatsapp: Boolean(c.b4uChatKey)
         }});
       }
       if (action === 'assistant') {
@@ -184,6 +184,24 @@ export function createHandler(store = createStore(), followups, skills) {
       if (action === 'ads' && enabled('ads')) return res.json(await ads(c));
       if (action === 'calendar' && enabled('calendar')) return res.json(await calendar(c));
       if (action === 'email' && enabled('email')) return res.json(await gmail(c));
+      if (action === 'whatsapp_conversations' && enabled('inbox')) {
+        if (!c.b4uChatKey) return fail(res, 503, 'B4U.Chat is not configured for this workspace.');
+        return res.json(await b4uConversations(c));
+      }
+      if (action === 'whatsapp_messages' && enabled('inbox') && uuid(body.conversation_id)) {
+        if (!c.b4uChatKey) return fail(res, 503, 'B4U.Chat is not configured for this workspace.');
+        return res.json(await b4uMessages(c, body.conversation_id.toLowerCase()));
+      }
+      if (action === 'whatsapp_send' && write && enabled('inbox')) {
+        if (!c.b4uChatKey) return fail(res, 503, 'B4U.Chat is not configured for this workspace.');
+        const conversationId = uuid(body.conversation_id) ? body.conversation_id.toLowerCase() : null;
+        const to = body.to ? clean(body.to, 30) : null;
+        if (!conversationId && !to) return fail(res, 400, 'Select a conversation or recipient.');
+        const text = clean(body.text, 2000);
+        const idempotencyKey = uuid(body.request_id) ? body.request_id.toLowerCase() : randomUUID();
+        const sent = await b4uSend(c, {conversationId, to, text, idempotencyKey});
+        return res.json({ok: true, sent});
+      }
 
       const mutate = async values => {
         const row = await store.mutate(scope, action, values);
