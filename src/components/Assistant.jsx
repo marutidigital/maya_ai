@@ -130,7 +130,7 @@ function Composer({state, controller, assistant}) {
   );
 }
 
-function CallProposalCard({proposal, controller, busy}) {
+export function CallProposalCard({proposal, controller, busy}) {
   const [to, setTo] = useState(proposal.to || '');
   const [purpose, setPurpose] = useState(proposal.purpose || '');
   const [consent, setConsent] = useState(false);

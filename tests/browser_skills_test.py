@@ -20,7 +20,8 @@ with sync_playwright() as playwright:
         form.get_by_label("Password").fill("Synthetic test password 123")
         form.get_by_role("button", name="Sign in").click()
         expect(page.get_by_text("LIVE WORKSPACE", exact=True)).to_be_visible()
-        page.get_by_role("button", name="Business", exact=True).click()
+        page.get_by_role("button", name="Open navigation").click()
+        page.get_by_role("dialog", name="Navigation").get_by_role("button", name="Business", exact=True).click()
         page.get_by_role("button", name="Skills", exact=True).click()
 
     sign_in("owner-a@example.invalid")
