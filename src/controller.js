@@ -1,6 +1,7 @@
 import {demoData} from './demo.js';
 import {createVoice, encodeRecording} from './voice.js';
 import {makeCSV} from '../lib/csv.js';
+import {asksForMeeting, asksToCall, asksToReadEmail, internationalNumber} from '../lib/assistant-intents.js';
 
 export const channels = ['WhatsApp', 'Facebook', 'Instagram', 'Email', 'Phone', 'Website'];
 export const stages = ['New', 'Qualified', 'Quoted', 'Won', 'Lost'];
@@ -123,7 +124,7 @@ export function createController() {
       epoch++;
       stopVoice();
       audioCache = null;
-      change({data: snapshot, chat: [], busy: false, providerResult: null, useWeb: false,
+      change({data: snapshot, chat: [], busy: false, providerResult: null, useWeb: false, pendingCall: null, pendingMeeting: null,
         page: snapshot.role === 'customer' ? 'assistant' : 'home'});
     } else {
       change({data: snapshot});
@@ -141,6 +142,13 @@ export function createController() {
 
   function demoAnswer(question) {
     const {data} = state;
+    if (asksToReadEmail(question)) {
+      const unread = data.messages.filter(message => message.channel === 'Email' && message.direction === 'in' && !message.read).length;
+      return `The sample inbox has ${unread} unread ${unread === 1 ? 'email' : 'emails'}. Sign in to check your Gmail and see what’s marked important.`;
+    }
+    if (asksForMeeting(question)) {
+      return 'Sign in to prepare this meeting for Google Calendar. You’ll be able to review the time and invitee before confirming.';
+    }
     if (/\b(export|csv)\b/i.test(question)) {
       exportCSV();
       return 'Sample lead CSV generated.';
@@ -163,7 +171,9 @@ export function createController() {
       return `Suggested draft (not sent): Hi! Thank you for contacting ${data.workspace.name}. Could you confirm your departure city, destination and preferred travel dates? We’ll review the available options and get back to you.`;
     }
     if (/brief|morning|today|summary/i.test(question)) return briefing(data, true);
-    return 'The demo supports briefings, hot leads, tasks, ads, follow-up drafts and CSV export. A configured OpenAI workspace can answer free-form questions.';
+    if (/\b(?:check|show|read)\s+(?:my\s+)?\w{0,2}[?.!]?$/i.test(question)) return 'What would you like me to check: Gmail, your calendar, or something else?';
+    if (/^(?:hey|hi|hello)(?:\s+maya)?[!.?]*$/i.test(question)) return 'Hi! What can I help you with?';
+    return 'Tell me what you’d like to check or do. Sign in when you’re ready to work with your own data.';
   }
 
   async function speak(text) {
@@ -198,21 +208,32 @@ export function createController() {
     const question = text.trim();
     if (!question || (!fromCapture && (state.busy || ['permission', 'listening'].includes(state.voiceState)))) return false;
     if (fromCapture && state.voiceState === 'listening') voice.cancel();
+    const recentAnswer = state.chat.at(-1);
+    const emailFollowUp = recentAnswer?.mode === 'mail-briefing' &&
+      /^(?:anything|any|what(?:'s| is)) (?:important|urgent)(?:[?.!]|$)/i.test(question);
+    const callFollowUp = Boolean(state.pendingCall && !state.pendingCall.to && internationalNumber(question) &&
+      /^(?:\+|(?:her|his|their|the) (?:phone )?number\b)/i.test(question));
+    const routedQuestion = emailFollowUp ? 'Check my unread emails' : callFollowUp ? `Call ${question}` : question;
+    const privateInteraction = asksToReadEmail(routedQuestion) || asksToCall(routedQuestion) || asksForMeeting(routedQuestion);
+    if (privateInteraction) web = false;
     const current = epoch;
-    const history = state.chat.filter(entry => !entry.web && !entry.error).slice(-6)
+    const history = state.chat.filter(entry => !entry.web && !entry.error && !entry.privateInteraction).slice(-6)
       .map(entry => ({role: entry.me ? 'user' : 'assistant', text: entry.text.slice(0, 1500)}));
     playbackRequest++;
     voice.stopPlayback();
-    change({chat: [...state.chat, {id: makeId(), me: true, text: question, web}], busy: true, notice: '', pendingCall: null});
+    change({chat: [...state.chat, {id: makeId(), me: true, text: question, web, privateInteraction}], busy: true,
+      notice: '', pendingCall: null, pendingMeeting: null});
     setStatus(web ? 'executing' : 'thinking');
     try {
       const response = state.demo ? {answer: demoAnswer(question)}
-        : await api(web ? 'web_search' : 'assistant', web ? {question} : {question, history});
+        : await api(web ? 'web_search' : 'assistant', web ? {question} : {question: routedQuestion, history});
       if (epoch !== current) return false;
       change({
-        chat: [...state.chat, {id: makeId(), text: response.answer, citations: response.citations, web}],
+        chat: [...state.chat, {id: makeId(), text: response.answer, citations: response.citations,
+          web, privateInteraction, mode: response.mode}],
         busy: false,
-        pendingCall: response.callProposal || null
+        pendingCall: response.callProposal || null,
+        pendingMeeting: response.calendarProposal || null
       });
       setStatus('completed');
       if (spoken && voicePage(state.page) && (state.demo || state.data.connections.voice)) {
@@ -248,7 +269,7 @@ export function createController() {
     epoch++;
     stopVoice();
     audioCache = null;
-    change({chat: [], busy: false, useWeb: false, notice: ''});
+    change({chat: [], busy: false, useWeb: false, notice: '', pendingCall: null, pendingMeeting: null});
   }
 
   function signOut() {
@@ -308,6 +329,22 @@ export function createController() {
       if (current === epoch) await refresh();
     }
     return true;
+  }
+
+  function confirmAction(action, pending, payload, receipt) {
+    return safely(async () => {
+      if (state.demo || state.busy || !state[pending]) return false;
+      const current = epoch;
+      change({busy: true, notice: ''});
+      try {
+        const result = await api(action, payload);
+        if (current !== epoch) return false;
+        change({[pending]: null, chat: [...state.chat, {id: makeId(), text: receipt(result), privateInteraction: true}]});
+        return true;
+      } finally {
+        if (current === epoch) change({busy: false});
+      }
+    });
   }
 
   return {
@@ -398,14 +435,16 @@ export function createController() {
       change({pendingCall: null});
     },
     placeCall({to, purpose, consent}) {
-      return safely(async () => {
-        if (state.demo) throw new Error('Demo mode: connect a live workspace with Plivo to place real calls.');
-        const res = await api('plivo_call', {to, purpose, consent});
-        change({
-          pendingCall: null,
-          chat: [...state.chat, {id: makeId(), text: `Call initiated to ${res.to} (Call ID: ${res.callUuid || 'queued'}).`}]
-        });
-      });
+      return confirmAction('plivo_call', 'pendingCall', {to, purpose, consent},
+        res => `Call initiated to ${res.to}. I don’t have a delivery result yet.`);
+    },
+    cancelMeeting() {
+      change({pendingMeeting: null});
+    },
+    createMeeting(details) {
+      return confirmAction('calendar_create', 'pendingMeeting',
+        {...details, requestId: state.pendingMeeting?.requestId, approved: true},
+        res => `Added “${res.title}” on ${res.date} at ${res.time} (${res.timeZone}).${res.guestInvited ? ' The guest was invited.' : ''}`);
     },
     async followup(action, payload = {}) {
       if (state.demo) throw new Error('Sign in to manage follow-ups.');

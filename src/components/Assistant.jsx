@@ -139,11 +139,11 @@ export function CallProposalCard({proposal, controller, busy}) {
       <div className="grow">
         <strong>Owner Call Approval</strong>
         <div className="call-fields">
-          <input type="text" value={to} onChange={e => setTo(e.target.value)} aria-label="Phone number" placeholder="+14165550100" />
-          <input type="text" value={purpose} onChange={e => setPurpose(e.target.value)} aria-label="Call message" placeholder="Purpose of call" />
+          <input type="tel" value={to} onChange={e => setTo(e.target.value)} aria-label="Phone number" placeholder="+14165550100" maxLength={24} disabled={busy} />
+          <input type="text" value={purpose} onChange={e => setPurpose(e.target.value)} aria-label="Call message" placeholder="What should I say?" maxLength={400} disabled={busy} />
         </div>
         <label className="consent-check">
-          <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
+          <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} disabled={busy} />
           <span>Recipient consented to receive this call</span>
         </label>
       </div>
@@ -152,10 +152,36 @@ export function CallProposalCard({proposal, controller, busy}) {
           onClick={() => void controller.placeCall({to: to.trim(), purpose: purpose.trim(), consent})}>
           Confirm &amp; Place Call
         </button>
-        <button type="button" className="button secondary" onClick={controller.cancelCall}>Cancel</button>
+        <button type="button" className="button secondary" onClick={controller.cancelCall} disabled={busy}>Cancel</button>
       </div>
     </div>
   );
+}
+
+export function CalendarProposalCard({proposal, controller, busy}) {
+  const [guestEmail, setGuestEmail] = useState(proposal.guestEmail);
+
+  function submit(event) {
+    event.preventDefault();
+    void controller.createMeeting(Object.fromEntries(new FormData(event.currentTarget)));
+  }
+
+  return <form className="call-proposal field-form" onSubmit={submit} aria-label="Review calendar meeting">
+    <h3>Review calendar meeting</h3>
+    <p className="footnote">Workspace time zone: {proposal.timeZone}</p>
+    <fieldset disabled={busy} className="meeting-fields">
+      <label>Title<input name="title" required maxLength={180} defaultValue={proposal.title} /></label>
+      <label>Date<input type="date" name="date" required defaultValue={proposal.date} /></label>
+      <label>Time<input type="time" name="time" required defaultValue={proposal.time} /></label>
+      <label>Duration (minutes)<input type="number" name="duration" min="5" max="480" required defaultValue={proposal.duration} /></label>
+      <label>Guest email (optional)<input type="email" name="guestEmail" maxLength={254} value={guestEmail}
+        onChange={event => setGuestEmail(event.target.value)} /></label>
+    </fieldset>
+    <div className="panel-actions">
+      <button type="submit" className="button primary" disabled={busy}>{guestEmail.trim() ? 'Create event and send invitation' : 'Create calendar event'}</button>
+      <button type="button" className="button secondary" onClick={controller.cancelMeeting} disabled={busy}>Cancel</button>
+    </div>
+  </form>;
 }
 
 function Conversation({state, controller, assistant}) {
@@ -187,6 +213,9 @@ function Conversation({state, controller, assistant}) {
       </div>
       {state.pendingCall ? <div className="approval-list">
         <CallProposalCard proposal={state.pendingCall} controller={controller} busy={state.busy} />
+      </div> : null}
+      {state.pendingMeeting ? <div className="approval-list">
+        <CalendarProposalCard proposal={state.pendingMeeting} controller={controller} busy={state.busy} />
       </div> : null}
       {state.demo && state.data.approvals.length ? (
         <div className="approval-list">

@@ -9,6 +9,12 @@ with sync_playwright() as p:
     page.goto(os.environ.get('BASE_URL','http://localhost:3000'))
     page.get_by_text('DEMO MODE',exact=True).wait_for()
     page.get_by_role("heading", name="Workspace overview").wait_for()
+    page.get_by_role('textbox', name='Ask MAYA').fill('Check my last email')
+    page.get_by_role('button', name='Send', exact=True).click()
+    expect(page.get_by_role('log')).to_contain_text('Sign in to check your Gmail')
+    page.get_by_role('textbox', name='Ask MAYA').fill('Can you check my c')
+    page.get_by_role('button', name='Send', exact=True).click()
+    expect(page.get_by_role('log')).to_contain_text('What would you like me to check')
     expect(page.get_by_role('button', name='Total leads 6')).to_be_visible()
     metrics = page.locator('.home-metric')
     assert metrics.first.bounding_box()['y'] == metrics.last.bounding_box()['y']

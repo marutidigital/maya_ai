@@ -713,6 +713,9 @@ input[type="checkbox"] { accent-color: var(--accent); }
   background: var(--panel); color: var(--text);
 }
 .consent-check { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-top: 8px; }
+.field-form .meeting-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); margin-top: 8px; }
+.meeting-fields label:first-child, .meeting-fields label:last-child { grid-column: 1 / -1; }
+.meeting-fields label { min-width: 0; }
 
 @media (min-width: 640px) {
   .home-header { min-height: 285px; }

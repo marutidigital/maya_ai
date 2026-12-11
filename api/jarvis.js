@@ -2,6 +2,9 @@ import {clean, uuid, credentials, signatureOK, safeContext, summarize, CHANNELS,
 import {ads, calendar, gmail, b4uConversations, b4uMessages, b4uSend} from '../lib/providers.js';
 import {composioStatus, composioConnect, composioExecute} from '../lib/composio.js';
 import {plivoDial} from '../lib/plivo.js';
+import {asksForMeeting, asksToCall, asksToReadEmail, internationalNumber} from '../lib/assistant-intents.js';
+import {createCalendarEvent, meetingDraft} from '../lib/calendar-event.js';
+import {mailBriefing} from '../lib/mail-briefing.js';
 import {createStore} from '../lib/store.js';
 import {createFollowups} from '../lib/followups.js';
 
@@ -108,12 +111,13 @@ export function createHandler(store = createStore(), followups, skills) {
       const voiceIn = Boolean(enabled('voice') && (write || customer) && c.elevenKey);
       const voiceOut = Boolean(enabled('voice') && c.elevenKey && c.elevenVoice);
       const ai = hasAiProvider(c);
+      const callsConfigured = Boolean(c.plivoAuthId && c.plivoAuthToken && c.plivoNumber);
       const search = enabled('web_search') && write;
       const use = (operation, run) => metered(store, scope, operation, run);
       const contextData = async () => ({workspace, ...await store.workspaceData(scope, true)});
 
       if (action === 'followup_draft' && write && enabled('crm') && enabled('tasks')) {
-        if (!ai) return fail(res, 503, 'OpenAI is not configured for this workspace.');
+        if (!c.openaiKey && !c.geminiKey) return fail(res, 503, 'Configure Gemini or OpenAI to draft follow-ups.');
         const notes = clean(body.notes, 600);
         return res.json(await use('assistant', () => draftFollowupTitle(c,notes)));
       }
@@ -125,22 +129,39 @@ export function createHandler(store = createStore(), followups, skills) {
         return res.json({workspace: {...workspace, greeting_name: c.ownerGreetingName || ''}, ...await store.workspaceData(scope), role, connections: {
           ...connections, ads: Boolean(c.metaToken || c.composioKey), google: Boolean(c.googleAccessToken || c.composioKey),
           bridge: Boolean(c.bridgeSecret), whatsapp: Boolean(c.b4uChatKey), composio: Boolean(c.composioKey),
-          calls: Boolean(enabled('calls') && c.plivoAuthId && c.plivoAuthToken && c.plivoNumber)
+          calls: Boolean(enabled('calls') && callsConfigured)
         }});
       }
       if (action === 'assistant') {
         const question = clean(body.question, 2000);
-        if (!customer && role === 'owner' && enabled('calls')) {
-          const callMatch = question.match(/\bcall\s+(\+?[0-9][0-9\s()-]{6,18}[0-9])\b(?:\s+(?:and\s+|to\s+)?(.+))?/i);
-          if (callMatch) {
-            const rawPhone = callMatch[1].replace(/[\s()-]/g, '');
-            const to = rawPhone.startsWith('+') ? rawPhone : `+${rawPhone}`;
-            const purpose = (callMatch[2] || 'Follow up regarding your enquiry.').trim().slice(0, 400);
-            return res.json({
-              answer: `Ready to call ${to} with message: "${purpose}". Review and confirm below to place the call.`,
-              mode: 'call-proposal',
-              callProposal: {to, purpose}
-            });
+        if (!customer && asksToCall(question)) {
+          if (role !== 'owner') return res.json({answer: 'An owner of this workspace must approve outbound calls.'});
+          if (!enabled('calls')) return res.json({answer: 'Outbound calls are disabled for this workspace.'});
+          if (!callsConfigured) return res.json({answer: 'Plivo isn’t configured for this workspace. Add its Auth ID, Auth Token and caller number to the workspace configuration.'});
+          const phone = internationalNumber(question);
+          const to = phone ? phone[0].replace(/[^+\d]/g, '') : '';
+          const purpose = phone ? question.slice(phone.index + phone[0].length)
+            .replace(/^[\s,.;:-]*(?:(?:and\s+)?(?:say|tell (?:them|her|him)|to)\s+)?/i, '').trim().slice(0, 400) : '';
+          return res.json({answer: to ? 'Review the number, message, and recipient consent before calling.'
+            : 'What’s their phone number, including the country code, and what should I say?',
+          mode: 'call-proposal', callProposal: {to, purpose}});
+        }
+        if (!customer && asksForMeeting(question)) {
+          if (role !== 'owner') return res.json({answer: 'An owner of this workspace must approve new calendar meetings.'});
+          if (!enabled('calendar')) return res.json({answer: 'Google Calendar is disabled for this workspace.'});
+          if (!c.googleAccessToken) return res.json({answer: 'Connect Google Calendar with permission to create events. Then I can prepare a meeting for you to review.'});
+          const timeZone = workspace.timezone || 'UTC';
+          const draft = meetingDraft(question, timeZone);
+          return res.json({answer: 'Review the date, time, and duration. To send an invitation, enter the guest’s email address.',
+            calendarProposal: draft, mode: 'calendar-proposal'});
+        }
+        if (!customer && asksToReadEmail(question)) {
+          if (!write || !enabled('email')) return res.json({answer: 'Your workspace role or settings don’t allow Gmail access.'});
+          if (!c.googleAccessToken && !c.composioKey) return res.json({answer: 'Gmail isn’t connected to this workspace. Ask a workspace owner to connect it in Profile.'});
+          try {
+            return res.json({answer: await mailBriefing(c, id, question), mode: 'mail-briefing'});
+          } catch {
+            return res.json({answer: 'I couldn’t read Gmail. Check the connection in Profile or reconnect it if access has expired.'});
           }
         }
         const selected = skills && write ? routeCommand(question) : null;
@@ -158,7 +179,7 @@ export function createHandler(store = createStore(), followups, skills) {
           return res.json({answer: `Workspace summary (up to 200 recent records per section): ${JSON.stringify(metrics)}.`,
             mode: 'local-summary'});
         }
-        if (!ai) return fail(res, 503, 'OpenAI is not configured for this workspace.');
+        if (!ai) return fail(res, 503, 'An AI provider has not been configured for this workspace.');
         if (search && /\b(weather|temperature|forecast|search google|google search|look up|current news)\b/i.test(question)) {
           return res.json(await use('web_search', () => answer(c, {question, search: true})));
         }
@@ -221,7 +242,7 @@ export function createHandler(store = createStore(), followups, skills) {
         }));
       }
       if (action === 'web_search' && search) {
-        if (!ai) return fail(res, 503, 'OpenAI web search is not configured.');
+        if (!ai) return fail(res, 503, 'An AI provider has not been configured for web search.');
         const question = clean(body.question, 2000);
         return res.json(await use(action, () => answer(c, {question, search: true})));
       }
@@ -254,7 +275,7 @@ export function createHandler(store = createStore(), followups, skills) {
       }
       if (action === 'plivo_call' && role === 'owner' && enabled('calls')) {
         if (body.consent !== true) return fail(res, 400, 'Recipient consent confirmation is required before calling.');
-        if (!c.plivoAuthId || !c.plivoAuthToken || !c.plivoNumber) {
+        if (!callsConfigured) {
           return fail(res, 503, 'Plivo calling is not configured for this workspace.');
         }
         const to = clean(body.to, 24).replace(/[\s()-]/g, '');
@@ -263,8 +284,17 @@ export function createHandler(store = createStore(), followups, skills) {
         const host = req.headers['x-forwarded-host'] || req.headers.host || 'mayaai-sable.vercel.app';
         const proto = req.headers['x-forwarded-proto'] || 'https';
         const answerUrl = `${proto}://${host}/api/plivo?workspace_id=${id}&purpose=${encodeURIComponent(purpose)}`;
-        const result = await plivoDial(c, {to, answerUrl});
-        return res.json({ok: true, to, purpose, callUuid: result.callUuid});
+        try {
+          const result = await plivoDial(c, {to, answerUrl});
+          return res.json({ok: true, to, purpose, callUuid: result.callUuid});
+        } catch (error) {
+          if (error.status === 401 || error.status === 403) return fail(res, 502, 'Plivo rejected the credentials or calling permissions. Check the Auth ID, Auth Token and destination permissions.');
+          if (error.status === 400 || error.status === 422) return fail(res, 502, 'Plivo rejected the call details. Check the caller ID on the Plivo account and the destination number.');
+          return fail(res, 502, 'I couldn’t confirm whether Plivo accepted the call. Check your Plivo call log before trying again.');
+        }
+      }
+      if (action === 'calendar_create' && role === 'owner' && enabled('calendar')) {
+        return res.json(await createCalendarEvent(c, id, workspace.timezone || 'UTC', body));
       }
       if (action === 'ads' && enabled('ads')) {
         if (c.metaToken) return res.json(await ads(c));
