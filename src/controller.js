@@ -411,6 +411,13 @@ export function createController() {
       if (current !== epoch) throw new Error('The workspace changed.');
       return response;
     },
+    async composio(action, payload = {}) {
+      if (state.demo) throw new Error('Sign in to manage connected accounts.');
+      const current = epoch;
+      const response = await api(action, payload);
+      if (current !== epoch) throw new Error('The workspace changed.');
+      return response;
+    },
     loadProvider(action) {
       return safely(async () => {
         const current = epoch, startPage = state.page, startSection = state.section;

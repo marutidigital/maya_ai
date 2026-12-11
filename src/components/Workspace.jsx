@@ -303,12 +303,39 @@ const integrations = [
   ['transcription', 'ElevenLabs transcription', Mic], ['voice', 'ElevenLabs playback', AudioLines],
   ['ads', 'Meta Ads', ChartNoAxesColumnIncreasing], ['google', 'Google', CalendarDays],
   ['whatsapp', 'B4U.Chat WhatsApp', MessageSquare],
+  ['composio', 'Composio OAuth', Sparkles],
   ['bridge', 'B4U.Chat inbound bridge', MessageSquare]
 ];
 
 export function Profile({state, controller}) {
   const {data, demo, providerResult} = state;
   const customer = data.role === 'customer';
+  const [compState, setCompState] = useState({loading: false, error: '', configs: [], connected: []});
+
+  async function refreshComposio() {
+    setCompState(prev => ({...prev, loading: true, error: ''}));
+    try {
+      const res = await controller.composio('composio_status');
+      setCompState({loading: false, error: '', configs: res.authConfigs || [], connected: res.connected || []});
+    } catch (err) {
+      setCompState(prev => ({...prev, loading: false, error: err.message}));
+    }
+  }
+
+  async function connectAccount(authConfigId) {
+    setCompState(prev => ({...prev, loading: true, error: ''}));
+    try {
+      const res = await controller.composio('composio_connect', {
+        auth_config_id: authConfigId,
+        callback_url: window.location.origin
+      });
+      if (res.redirectUrl) window.open(res.redirectUrl, '_blank', 'noopener,noreferrer');
+      setCompState(prev => ({...prev, loading: false}));
+    } catch (err) {
+      setCompState(prev => ({...prev, loading: false, error: err.message}));
+    }
+  }
+
   return <div className="workspace-page">
     <PageTitle icon={UserRound} title="Profile" />
     <section className="panel profile-card">
@@ -319,6 +346,26 @@ export function Profile({state, controller}) {
       {demo ? <button className="button primary" onClick={controller.openSignIn}>Connect live workspace</button>
         : <button className="button secondary" onClick={controller.signOut}>Sign out</button>}
     </section>
+    {!customer && !demo && data.connections.composio ? <section className="panel">
+      <div className="panel-heading">
+        <h2>Connected Accounts (Composio)</h2>
+        <button className="button secondary" disabled={compState.loading} onClick={() => void refreshComposio()}>
+          {compState.loading ? 'Checking…' : 'Check connections'}
+        </button>
+      </div>
+      {compState.error ? <p className="notice" role="status">{compState.error}</p> : null}
+      {compState.configs.length ? <ul className="record-list">
+        {compState.configs.map(cfg => {
+          const active = compState.connected.find(a => a.authConfigId === cfg.id || a.toolkit === cfg.toolkit);
+          return <li key={cfg.id}>
+            <span className="integration-name"><Plug size={17} aria-hidden="true" /> {cfg.name}</span>
+            <span className="tag">{active ? active.status : 'Not connected'}</span>
+            {data.role === 'owner' ? <button className="button secondary" disabled={compState.loading}
+              onClick={() => void connectAccount(cfg.id)}>{active ? 'Reconnect' : 'Connect'}</button> : null}
+          </li>;
+        })}
+      </ul> : <p className="empty">Click "Check connections" to load your Composio Auth Configs (add Google / Meta in app.composio.dev first).</p>}
+    </section> : null}
     {!customer ? <section className="panel">
       <div className="panel-heading"><h2>Integrations</h2><Plug size={17} aria-hidden="true" /></div>
       <ul className="record-list">

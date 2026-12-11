@@ -1,5 +1,6 @@
 import {clean, uuid, credentials, signatureOK, safeContext, summarize, CHANNELS, STAGES} from '../lib/core.js';
 import {ads, calendar, gmail, b4uConversations, b4uMessages, b4uSend} from '../lib/providers.js';
+import {composioStatus, composioConnect, composioExecute} from '../lib/composio.js';
 import {createStore} from '../lib/store.js';
 import {createFollowups} from '../lib/followups.js';
 
@@ -121,8 +122,8 @@ export function createHandler(store = createStore(), followups, skills) {
         if (customer) return res.json({workspace: {id, name: workspace.name, industry: workspace.industry,
           timezone: workspace.timezone, assistant_name: workspace.assistant_name}, role, connections});
         return res.json({workspace, ...await store.workspaceData(scope), role, connections: {
-          ...connections, ads: Boolean(c.metaToken), google: Boolean(c.googleAccessToken),
-          bridge: Boolean(c.bridgeSecret), whatsapp: Boolean(c.b4uChatKey)
+          ...connections, ads: Boolean(c.metaToken || c.composioKey), google: Boolean(c.googleAccessToken || c.composioKey),
+          bridge: Boolean(c.bridgeSecret), whatsapp: Boolean(c.b4uChatKey), composio: Boolean(c.composioKey)
         }});
       }
       if (action === 'assistant') {
@@ -181,9 +182,52 @@ export function createHandler(store = createStore(), followups, skills) {
       if (action === 'provider_usage' && role === 'owner') {
         return res.json(await store.usage(scope));
       }
-      if (action === 'ads' && enabled('ads')) return res.json(await ads(c));
-      if (action === 'calendar' && enabled('calendar')) return res.json(await calendar(c));
-      if (action === 'email' && enabled('email')) return res.json(await gmail(c));
+      if (action === 'composio_status' && write) {
+        if (!c.composioKey) return fail(res, 503, 'Composio is not configured for this workspace.');
+        return res.json(await composioStatus(c, id));
+      }
+      if (action === 'composio_connect' && role === 'owner') {
+        if (!c.composioKey) return fail(res, 503, 'Composio is not configured for this workspace.');
+        return res.json(await composioConnect(c, {
+          workspaceId: id,
+          authConfigId: body.auth_config_id,
+          callbackUrl: body.callback_url
+        }));
+      }
+      if (action === 'ads' && enabled('ads')) {
+        if (c.metaToken) return res.json(await ads(c));
+        if (c.composioKey) {
+          const data = await composioExecute(c, {workspaceId: id, slug: 'METAADS_GET_CAMPAIGN_INSIGHTS', args: {date_preset: 'today'}});
+          return res.json({rows: Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : []), truncated: false});
+        }
+        return fail(res, 503, 'Meta Ads is not connected for this workspace.');
+      }
+      if (action === 'calendar' && enabled('calendar')) {
+        if (c.googleAccessToken) return res.json(await calendar(c));
+        if (c.composioKey) {
+          const data = await composioExecute(c, {
+            workspaceId: id,
+            slug: 'GOOGLECALENDAR_EVENTS_LIST',
+            args: {timeMin: new Date().toISOString(), maxResults: 10, singleEvents: true}
+          });
+          const items = data?.items || data?.events || [];
+          return res.json(items.map(x => ({title: x.summary || x.title, start: x.start?.dateTime || x.start?.date || x.start})));
+        }
+        return fail(res, 503, 'Google Calendar is not connected for this workspace.');
+      }
+      if (action === 'email' && enabled('email')) {
+        if (c.googleAccessToken) return res.json(await gmail(c));
+        if (c.composioKey) {
+          const data = await composioExecute(c, {
+            workspaceId: id,
+            slug: 'GMAIL_FETCH_EMAILS',
+            args: {query: 'is:unread', max_results: 10}
+          });
+          const msgs = data?.messages || [];
+          return res.json({unreadIds: msgs.map(x => x.id || x.messageId).filter(Boolean), estimated: data?.resultSizeEstimate || msgs.length});
+        }
+        return fail(res, 503, 'Gmail is not connected for this workspace.');
+      }
       if (action === 'whatsapp_conversations' && enabled('inbox')) {
         if (!c.b4uChatKey) return fail(res, 503, 'B4U.Chat is not configured for this workspace.');
         return res.json(await b4uConversations(c));
