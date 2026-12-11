@@ -91,3 +91,28 @@ test('Plivo XML escapes special characters and resolves tenant by workspace or p
   assert.equal(findPlivoTenant('', '+912269854688', env)?.id, workspaceId);
   assert.equal(findPlivoTenant('', '+14165550199', env), null);
 });
+
+import {plivoDial} from '../lib/plivo.js';
+
+test('plivoDial validates E.164 phone number and posts to Plivo Call API', async t => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+
+  await assert.rejects(
+    () => plivoDial({plivoAuthId: 'MA123', plivoAuthToken: 'tok', plivoNumber: '+912269854688'}, {
+      to: 'invalid-phone', answerUrl: 'https://mayaai-sable.vercel.app/api/plivo'
+    }),
+    /valid E\.164/
+  );
+
+  let calledUrl = '';
+  globalThis.fetch = async url => {
+    calledUrl = String(url);
+    return new Response(JSON.stringify({request_uuid: 'call-uuid-1'}), {status: 201});
+  };
+  const out = await plivoDial({plivoAuthId: 'MA123', plivoAuthToken: 'tok', plivoNumber: '+912269854688'}, {
+    to: '+1 416 555 0100', answerUrl: 'https://mayaai-sable.vercel.app/api/plivo'
+  });
+  assert.equal(out.callUuid, 'call-uuid-1');
+  assert.match(calledUrl, /\/Account\/MA123\/Call\/$/);
+});

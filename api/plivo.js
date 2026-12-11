@@ -56,11 +56,15 @@ export function createPlivoHandler() {
 
       const actionUrl = `${proto}://${host}/api/plivo?workspace_id=${tenant.id}`;
       const speech = typeof params.Speech === 'string' ? params.Speech.trim() : '';
+      const purpose = typeof parsedUrl.searchParams.get('purpose') === 'string'
+        ? parsedUrl.searchParams.get('purpose').trim().slice(0, 400) : '';
 
       let prompt;
       if (!speech) {
         const assistant = workspace.assistant_name || 'MAYA';
-        prompt = `Hello, you have reached ${workspace.name}. I am ${assistant}. How can I help you today?`;
+        prompt = purpose
+          ? `Hello, I am ${assistant} calling from ${workspace.name}. ${purpose}`
+          : `Hello, you have reached ${workspace.name}. I am ${assistant}. How can I help you today?`;
       } else if (!hasAiProvider(tenant.credentials)) {
         prompt = `Thanks for reaching ${workspace.name}. Please leave a message or contact our team directly.`;
       } else {

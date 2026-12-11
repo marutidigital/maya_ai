@@ -130,6 +130,34 @@ function Composer({state, controller, assistant}) {
   );
 }
 
+function CallProposalCard({proposal, controller, busy}) {
+  const [to, setTo] = useState(proposal.to || '');
+  const [purpose, setPurpose] = useState(proposal.purpose || '');
+  const [consent, setConsent] = useState(false);
+  return (
+    <div className="approval-item call-proposal">
+      <div className="grow">
+        <strong>Owner Call Approval</strong>
+        <div className="call-fields">
+          <input type="text" value={to} onChange={e => setTo(e.target.value)} aria-label="Phone number" placeholder="+14165550100" />
+          <input type="text" value={purpose} onChange={e => setPurpose(e.target.value)} aria-label="Call message" placeholder="Purpose of call" />
+        </div>
+        <label className="consent-check">
+          <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
+          <span>Recipient consented to receive this call</span>
+        </label>
+      </div>
+      <div className="panel-actions">
+        <button type="button" className="button primary" disabled={busy || !consent || !to.trim() || !purpose.trim()}
+          onClick={() => void controller.placeCall({to: to.trim(), purpose: purpose.trim(), consent})}>
+          Confirm &amp; Place Call
+        </button>
+        <button type="button" className="button secondary" onClick={controller.cancelCall}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
 function Conversation({state, controller, assistant}) {
   const log = useRef(null);
   useEffect(() => {
@@ -157,6 +185,9 @@ function Conversation({state, controller, assistant}) {
         )) : <p className="empty-conversation">Your conversation will appear here.</p>}
         {state.busy ? <span className="pending">{voiceLabels[state.voiceState]}…</span> : null}
       </div>
+      {state.pendingCall ? <div className="approval-list">
+        <CallProposalCard proposal={state.pendingCall} controller={controller} busy={state.busy} />
+      </div> : null}
       {state.demo && state.data.approvals.length ? (
         <div className="approval-list">
           <h3>Simulated approvals</h3>

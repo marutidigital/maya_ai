@@ -7,7 +7,7 @@ import {
 import '@fontsource-variable/manrope/wght.css';
 import './style.css';
 import {Assistant} from './components/Assistant.jsx';
-import {Business, Inbox, Profile} from './components/Workspace.jsx';
+import {Business, HomeDashboard, Inbox, Profile} from './components/Workspace.jsx';
 import {createController} from './controller.js';
 
 const controller = createController();
@@ -121,7 +121,8 @@ function App() {
     <MotionConfig reducedMotion="user">
       <LazyMotion features={domAnimation} strict>
         <Shell state={state}>
-          {state.page === 'home' || state.page === 'assistant' ? <Assistant controller={controller} state={state} /> : null}
+          {state.page === 'home' ? <HomeDashboard controller={controller} state={state} /> : null}
+          {state.page === 'assistant' ? <Assistant controller={controller} state={state} /> : null}
           {state.page === 'business' ? <Business controller={controller} state={state} /> : null}
           {state.page === 'inbox' ? <Inbox controller={controller} state={state} /> : null}
           {state.page === 'profile' ? <Profile controller={controller} state={state} /> : null}

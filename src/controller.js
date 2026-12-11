@@ -203,13 +203,17 @@ export function createController() {
       .map(entry => ({role: entry.me ? 'user' : 'assistant', text: entry.text.slice(0, 1500)}));
     playbackRequest++;
     voice.stopPlayback();
-    change({page: 'assistant', chat: [...state.chat, {id: makeId(), me: true, text: question, web}], busy: true, notice: ''});
+    change({chat: [...state.chat, {id: makeId(), me: true, text: question, web}], busy: true, notice: '', pendingCall: null});
     setStatus(web ? 'executing' : 'thinking');
     try {
       const response = state.demo ? {answer: demoAnswer(question)}
         : await api(web ? 'web_search' : 'assistant', web ? {question} : {question, history});
       if (epoch !== current) return false;
-      change({chat: [...state.chat, {id: makeId(), text: response.answer, citations: response.citations, web}], busy: false});
+      change({
+        chat: [...state.chat, {id: makeId(), text: response.answer, citations: response.citations, web}],
+        busy: false,
+        pendingCall: response.callProposal || null
+      });
       setStatus('completed');
       if (spoken && voicePage(state.page) && (state.demo || state.data.connections.voice)) {
         await safely(() => speak(response.answer));
@@ -389,6 +393,19 @@ export function createController() {
       return safely(() => mutate('message_read', {id}, data => ({
         ...data, messages: data.messages.map(message => message.id === id ? {...message, read: true} : message)
       })));
+    },
+    cancelCall() {
+      change({pendingCall: null});
+    },
+    placeCall({to, purpose, consent}) {
+      return safely(async () => {
+        if (state.demo) throw new Error('Demo mode: connect a live workspace with Plivo to place real calls.');
+        const res = await api('plivo_call', {to, purpose, consent});
+        change({
+          pendingCall: null,
+          chat: [...state.chat, {id: makeId(), text: `Call initiated to ${res.to} (Call ID: ${res.callUuid || 'queued'}).`}]
+        });
+      });
     },
     async followup(action, payload = {}) {
       if (state.demo) throw new Error('Sign in to manage follow-ups.');

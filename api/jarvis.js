@@ -1,6 +1,7 @@
 import {clean, uuid, credentials, signatureOK, safeContext, summarize, CHANNELS, STAGES} from '../lib/core.js';
 import {ads, calendar, gmail, b4uConversations, b4uMessages, b4uSend} from '../lib/providers.js';
 import {composioStatus, composioConnect, composioExecute} from '../lib/composio.js';
+import {plivoDial} from '../lib/plivo.js';
 import {createStore} from '../lib/store.js';
 import {createFollowups} from '../lib/followups.js';
 
@@ -123,11 +124,25 @@ export function createHandler(store = createStore(), followups, skills) {
           timezone: workspace.timezone, assistant_name: workspace.assistant_name}, role, connections});
         return res.json({workspace, ...await store.workspaceData(scope), role, connections: {
           ...connections, ads: Boolean(c.metaToken || c.composioKey), google: Boolean(c.googleAccessToken || c.composioKey),
-          bridge: Boolean(c.bridgeSecret), whatsapp: Boolean(c.b4uChatKey), composio: Boolean(c.composioKey)
+          bridge: Boolean(c.bridgeSecret), whatsapp: Boolean(c.b4uChatKey), composio: Boolean(c.composioKey),
+          calls: Boolean(enabled('calls') && c.plivoAuthId && c.plivoAuthToken && c.plivoNumber)
         }});
       }
       if (action === 'assistant') {
         const question = clean(body.question, 2000);
+        if (!customer && role === 'owner' && enabled('calls')) {
+          const callMatch = question.match(/\bcall\s+(\+?[0-9][0-9\s()-]{6,18}[0-9])\b(?:\s+(?:and\s+|to\s+)?(.+))?/i);
+          if (callMatch) {
+            const rawPhone = callMatch[1].replace(/[\s()-]/g, '');
+            const to = rawPhone.startsWith('+') ? rawPhone : `+${rawPhone}`;
+            const purpose = (callMatch[2] || 'Follow up regarding your enquiry.').trim().slice(0, 400);
+            return res.json({
+              answer: `Ready to call ${to} with message: "${purpose}". Review and confirm below to place the call.`,
+              mode: 'call-proposal',
+              callProposal: {to, purpose}
+            });
+          }
+        }
         const selected = skills && write ? routeCommand(question) : null;
         if (selected) {
           try {
@@ -233,6 +248,20 @@ export function createHandler(store = createStore(), followups, skills) {
           authConfigId: body.auth_config_id,
           callbackUrl: body.callback_url
         }));
+      }
+      if (action === 'plivo_call' && role === 'owner' && enabled('calls')) {
+        if (body.consent !== true) return fail(res, 400, 'Recipient consent confirmation is required before calling.');
+        if (!c.plivoAuthId || !c.plivoAuthToken || !c.plivoNumber) {
+          return fail(res, 503, 'Plivo calling is not configured for this workspace.');
+        }
+        const to = clean(body.to, 24).replace(/[\s()-]/g, '');
+        if (!/^\+[1-9]\d{6,14}$/.test(to)) return fail(res, 400, 'Enter a valid E.164 phone number (e.g. +14165550100).');
+        const purpose = clean(body.purpose, 400);
+        const host = req.headers['x-forwarded-host'] || req.headers.host || 'mayaai-sable.vercel.app';
+        const proto = req.headers['x-forwarded-proto'] || 'https';
+        const answerUrl = `${proto}://${host}/api/plivo?workspace_id=${id}&purpose=${encodeURIComponent(purpose)}`;
+        const result = await plivoDial(c, {to, answerUrl});
+        return res.json({ok: true, to, purpose, callUuid: result.callUuid});
       }
       if (action === 'ads' && enabled('ads')) {
         if (c.metaToken) return res.json(await ads(c));
