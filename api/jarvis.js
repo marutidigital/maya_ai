@@ -17,7 +17,7 @@ import {createSkillEngine,skillConnections} from '../skills/executor.js';
 import {customerSkill,routeCommand} from '../skills/router.js';
 import {loadSkill} from '../skills/loader.js';
 import {
-  MAX_AUDIO_JSON_BYTES, MayaError, readRecording, readHistory,
+  MAX_AUDIO_JSON_BYTES, MayaError, hasAiProvider, readRecording, readHistory,
   answer, transcribe, speak, metered
 } from '../lib/maya.js';
 
@@ -105,7 +105,7 @@ export function createHandler(store = createStore(), followups, skills) {
       if (isSkillAction(action)) return res.json(await skillRequest(skills,scope,membership,c,body));
       const voiceIn = Boolean(enabled('voice') && (write || customer) && c.elevenKey);
       const voiceOut = Boolean(enabled('voice') && c.elevenKey && c.elevenVoice);
-      const ai = Boolean(c.openaiKey);
+      const ai = hasAiProvider(c);
       const search = enabled('web_search') && write;
       const use = (operation, run) => metered(store, scope, operation, run);
       const contextData = async () => ({workspace, ...await store.workspaceData(scope, true)});
@@ -137,7 +137,7 @@ export function createHandler(store = createStore(), followups, skills) {
             if (error.code !== 'ER_NO_SUCH_TABLE') throw error;
           }
         }
-        if (!customer && (!c.openaiKey || !write)) {
+        if (!customer && (!ai || !write)) {
           const metrics = summarize(await contextData());
           return res.json({answer: `Workspace summary (up to 200 recent records per section): ${JSON.stringify(metrics)}.`,
             mode: 'local-summary'});

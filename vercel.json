@@ -33,6 +33,9 @@
     "api/jarvis.js": {
       "maxDuration": 60,
       "includeFiles": "skills/**/SKILL.md"
+    },
+    "api/plivo.js": {
+      "maxDuration": 30
     }
   },
   "buildCommand": "npm run build"

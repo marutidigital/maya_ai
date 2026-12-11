@@ -1,6 +1,6 @@
 import {jsonFetch} from '../lib/core.js';
 import {ads,calendar,gmail} from '../lib/providers.js';
-import {metered,MayaError} from '../lib/maya.js';
+import {metered,MayaError,geminiGenerate} from '../lib/maya.js';
 import {available} from './registry.js';
 import {loadSkill} from './loader.js';
 import {draftSchema,validateDraft,validateInput} from './validator.js';
@@ -12,7 +12,7 @@ const supervisorSchema = {...draftSchema,required:[...draftSchema.required,'find
   properties:{...draftSchema.properties,finding:{type:'string',enum:['needs_information','reject','owner_review']}}};
 
 export function skillConnections(credentials) {
-  return {openai:Boolean(credentials.openaiKey),meta:Boolean(credentials.metaToken &&
+  return {openai:Boolean(credentials.openaiKey || credentials.geminiKey),meta:Boolean(credentials.metaToken &&
     /^v\d+\.\d+$/.test(credentials.metaVersion) && /^act_\d+$/.test(credentials.metaAdAccount)),
   calendar:Boolean(credentials.googleAccessToken),gmail:Boolean(credentials.googleAccessToken)};
 }
@@ -34,32 +34,54 @@ function pricesFor(credentials,supervise) {
 
 async function draft(credentials,skill,input,supervise = false) {
   const instructions = await loadSkill(skill.id);
-  const selectedModel = supervise ? credentials.skillSupervisorModel : credentials.openaiModel || 'gpt-6-luna';
   const rules = supervise ? 'Independently review the supplied evidence for contradictions, consent and risk. A finding never authorizes execution. ' + requestRules : requestRules;
-  const response = await jsonFetch('https://api.openai.com/v1/responses',{
-    method:'POST',headers:{Authorization:'Bearer ' + credentials.openaiKey,'Content-Type':'application/json'},
-    body:JSON.stringify({
-      model:selectedModel,store:false,max_output_tokens:supervise ? 420 : skill.tokenBudget.output,
-      instructions:rules + '\n\n' + instructions,input:JSON.stringify(input),
-      text:{format:{type:'json_schema',name:supervise ? 'maya_decision_review' : 'maya_skill_draft',strict:true,
-        schema:supervise ? supervisorSchema : draftSchema}}
-    })
-  });
-  const content = response.output?.find(item => item.type === 'message')?.content || [];
-  const output = content.find(item => item.type === 'output_text');
-  if (response.status === 'incomplete' || !output || content.some(item => item.type === 'refusal')) {
-    throw new MayaError(502,'The model returned no complete draft.');
-  }
   let parsed;
-  try { parsed = JSON.parse(output.text); } catch { throw new MayaError(502,'The model returned an invalid draft.'); }
-  const usage = response.usage;
-  const inputTokens = tokenField(usage?.input_tokens);
-  const outputTokens = tokenField(usage?.output_tokens);
-  // Price in USD per million tokens also equals microdollars per token.
-  const prices = pricesFor(credentials,supervise);
-  const cost = prices && inputTokens !== null && outputTokens !== null
-    ? Math.round(prices[0]*inputTokens+prices[1]*outputTokens) : null;
-  const actual = tokenField(usage?.total_tokens);
+  let actual = null;
+  let cost = null;
+  if (!credentials.openaiKey && credentials.geminiKey) {
+    const gem = await geminiGenerate(credentials, {
+      systemInstruction: rules + '\n\n' + instructions,
+      input: JSON.stringify(input),
+      maxOutputTokens: supervise ? 420 : skill.tokenBudget.output,
+      responseSchema: {
+        type: 'OBJECT',
+        properties: {
+          summary: {type: 'STRING'},
+          evidence: {type: 'STRING'},
+          nextStep: {type: 'STRING'},
+          ...(supervise ? {finding: {type: 'STRING', enum: ['needs_information', 'reject', 'owner_review']}} : {})
+        },
+        required: supervise ? ['summary', 'evidence', 'nextStep', 'finding'] : ['summary', 'evidence', 'nextStep']
+      }
+    });
+    try { parsed = JSON.parse(gem.text); } catch { throw new MayaError(502, 'The model returned an invalid draft.'); }
+    actual = gem.units || null;
+  } else {
+    const selectedModel = supervise ? credentials.skillSupervisorModel : credentials.openaiModel || 'gpt-6-luna';
+    const response = await jsonFetch('https://api.openai.com/v1/responses',{
+      method:'POST',headers:{Authorization:'Bearer ' + credentials.openaiKey,'Content-Type':'application/json'},
+      body:JSON.stringify({
+        model:selectedModel,store:false,max_output_tokens:supervise ? 420 : skill.tokenBudget.output,
+        instructions:rules + '\n\n' + instructions,input:JSON.stringify(input),
+        text:{format:{type:'json_schema',name:supervise ? 'maya_decision_review' : 'maya_skill_draft',strict:true,
+          schema:supervise ? supervisorSchema : draftSchema}}
+      })
+    });
+    const content = response.output?.find(item => item.type === 'message')?.content || [];
+    const output = content.find(item => item.type === 'output_text');
+    if (response.status === 'incomplete' || !output || content.some(item => item.type === 'refusal')) {
+      throw new MayaError(502,'The model returned no complete draft.');
+    }
+    try { parsed = JSON.parse(output.text); } catch { throw new MayaError(502,'The model returned an invalid draft.'); }
+    const usage = response.usage;
+    const inputTokens = tokenField(usage?.input_tokens);
+    const outputTokens = tokenField(usage?.output_tokens);
+    // Price in USD per million tokens also equals microdollars per token.
+    const prices = pricesFor(credentials,supervise);
+    cost = prices && inputTokens !== null && outputTokens !== null
+      ? Math.round(prices[0]*inputTokens+prices[1]*outputTokens) : null;
+    actual = tokenField(usage?.total_tokens);
+  }
   let finding;
   if (supervise) {
     if (!parsed || !supervisorSchema.properties.finding.enum.includes(parsed.finding)) throw new MayaError(502,'Invalid decision review.');
