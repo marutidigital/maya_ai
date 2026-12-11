@@ -134,6 +134,8 @@ export function CallProposalCard({proposal, controller, busy}) {
   const [to, setTo] = useState(proposal.to || '');
   const [purpose, setPurpose] = useState(proposal.purpose || '');
   const [consent, setConsent] = useState(false);
+  const normalizedTo = to.replace(/[\s().-]/g, '');
+  const validNumber = /^\+[1-9]\d{6,14}$/.test(normalizedTo);
   return (
     <div className="approval-item call-proposal">
       <div className="grow">
@@ -148,8 +150,8 @@ export function CallProposalCard({proposal, controller, busy}) {
         </label>
       </div>
       <div className="panel-actions">
-        <button type="button" className="button primary" disabled={busy || !consent || !to.trim() || !purpose.trim()}
-          onClick={() => void controller.placeCall({to: to.trim(), purpose: purpose.trim(), consent})}>
+        <button type="button" className="button primary" disabled={busy || !consent || !validNumber || !purpose.trim()}
+          onClick={() => void controller.placeCall({to: normalizedTo, purpose: purpose.trim(), consent})}>
           Confirm &amp; Place Call
         </button>
         <button type="button" className="button secondary" onClick={controller.cancelCall} disabled={busy}>Cancel</button>

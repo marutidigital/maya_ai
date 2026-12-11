@@ -65,9 +65,20 @@ with sync_playwright() as p:
                         "requestId": "00000000-0000-4000-8000-000000000002", "title": "Meeting",
                         "date": "2030-12-16", "time": "17:00", "duration": 30, "timeZone": "UTC", "guestEmail": ""
                     }})
+                elif payload["question"] == "Call Test Guest 4165550101 and ask for a meeting tomorrow 5:00 PM":
+                    route.fulfill(json={"answer": "Add the country code to the phone number.",
+                                        "callProposal": {"to": "4165550101", "purpose": "Would you be available for a meeting tomorrow 5:00 PM?"}})
+                elif payload["question"] == "Call Their number is +14165550101":
+                    route.fulfill(json={"answer": "Review the call details.",
+                                        "callProposal": {"to": "+14165550101", "purpose": ""}})
                 else:
                     assert payload["question"] == "What are your hours?"
                     route.fulfill(json={"answer": "Synthetic spoken answer."})
+            elif action == "plivo_call":
+                assert payload["consent"] is True and payload["to"] == "+14165550101"
+                assert payload["purpose"] == "Would you be available for a meeting tomorrow 5:00 PM?"
+                route.fulfill(json={"ok": True, "to": payload["to"], "purpose": payload["purpose"],
+                                    "requestId": "00000000-0000-4000-8000-000000000003"})
             elif action == "calendar_create":
                 assert payload["approved"] is True and payload["guestEmail"] == "guest@example.invalid"
                 assert payload["requestId"] == "00000000-0000-4000-8000-000000000002"
@@ -105,7 +116,35 @@ with sync_playwright() as p:
     assert requests[-1] == "assistant" and "calendar_create" not in requests
     review.get_by_label("Guest email (optional)").fill("guest@example.invalid")
     review.get_by_role("button", name="Create event and send invitation").click()
-    expect(page.locator("#chatLog")).to_contain_text("The guest was invited.")
+    expect(page.locator("#chatLog")).to_contain_text("Google Calendar accepted the invitation request.")
+
+    def send(question):
+        page.get_by_role("textbox", name="Ask MAYA").fill(question)
+        page.get_by_role("button", name="Send", exact=True).click()
+
+    send("Call Test Guest 4165550101 and ask for a meeting tomorrow 5:00 PM")
+    expect(page.get_by_label("Phone number", exact=True)).to_have_value("4165550101")
+    send("Their number is +14165550101")
+    expect(page.get_by_label("Phone number", exact=True)).to_have_value("+14165550101")
+    expect(page.get_by_label("Call message")).to_have_value("Would you be available for a meeting tomorrow 5:00 PM?")
+    send("call status")
+    latest_reply = page.locator("#chatLog .bubble:not(.me)").last
+    expect(latest_reply).to_contain_text("still waiting for your confirmation")
+    page.get_by_label("Recipient consented to receive this call").check()
+    page.get_by_role("button", name="Confirm & Place Call").click()
+    expect(latest_reply).to_contain_text("Plivo accepted the call to the number ending in 0101.")
+    request_count = len(requests)
+    send("what happended")
+    expect(latest_reply).to_contain_text("Your approved message was")
+    expect(latest_reply).to_contain_text("I don’t have confirmation that anyone answered.")
+    assert len(requests) == request_count
+    send("Find public information")
+    expect(latest_reply).to_contain_text("Synthetic public result.")
+    request_count = len(requests)
+    send("im taking about the call")
+    expect(latest_reply).to_contain_text("Plivo request ID: 00000000-0000-4000-8000-000000000003")
+    assert len(requests) == request_count
+    assert requests.count("plivo_call") == 1
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.set_viewport_size({"width": 320, "height": 667})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -123,6 +162,7 @@ with sync_playwright() as p:
     drawer.get_by_role("button", name="Close navigation").click()
     expect(page.get_by_role("button", name="Search the public web")).to_have_count(0)
     expect(page.get_by_text("Synthetic public result.")).to_have_count(0)
+    expect(page.get_by_text("Plivo accepted the call", exact=False)).to_have_count(0)
     page.get_by_role("button", name="Start microphone").click()
     expect(page.locator("#voiceStatus")).to_have_text("Listening")
     # Let Chromium emit a real sample before completing the clip.
