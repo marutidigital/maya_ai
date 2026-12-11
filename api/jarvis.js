@@ -159,6 +159,46 @@ export function createHandler(store = createStore(), followups, skills) {
           const context = customer
             ? {business: workspace.name, knowledge: String(c.customerKnowledge || '').slice(0, 5000)}
             : safeContext(await contextData());
+          if (!customer && write) {
+            const live = {};
+            const tasks = [];
+            if (/\b(email|gmail|mail)\b/i.test(question) && enabled('email') && (c.googleAccessToken || c.composioKey)) {
+              tasks.push((async () => {
+                if (c.googleAccessToken) return gmail(c);
+                const d = await composioExecute(c, {workspaceId: id, slug: 'GMAIL_FETCH_EMAILS', args: {max_results: 5}});
+                const msgs = (d?.messages || []).slice(0, 5).map(m => ({
+                  id: m.id || m.messageId,
+                  from: String(m.sender || m.from || '').slice(0, 120),
+                  subject: String(m.subject || '').slice(0, 180),
+                  snippet: String(m.preview?.body || m.snippet || '').slice(0, 200)
+                }));
+                return {count: msgs.length, messages: msgs};
+              })().then(v => { live.gmail = v; }).catch(() => { live.gmail = {error: 'Gmail not connected yet in Profile.'}; }));
+            }
+            if (/\b(calendar|meeting|schedule|event|appointment)\b/i.test(question) && enabled('calendar') && (c.googleAccessToken || c.composioKey)) {
+              tasks.push((async () => {
+                if (c.googleAccessToken) return calendar(c);
+                const d = await composioExecute(c, {workspaceId: id, slug: 'GOOGLECALENDAR_EVENTS_LIST', args: {timeMin: new Date().toISOString(), maxResults: 10, singleEvents: true}});
+                return (d?.items || d?.events || []).slice(0, 10).map(x => ({title: x.summary || x.title, start: x.start?.dateTime || x.start?.date || x.start}));
+              })().then(v => { live.calendar = v; }).catch(() => { live.calendar = {error: 'Google Calendar not connected yet in Profile.'}; }));
+            }
+            if (/\b(ads|ad|campaign|meta|spend|roas|ctr)\b/i.test(question) && enabled('ads') && (c.metaToken || c.composioKey)) {
+              tasks.push((async () => {
+                if (c.metaToken) return ads(c);
+                const d = await composioExecute(c, {workspaceId: id, slug: 'METAADS_GET_CAMPAIGN_INSIGHTS', args: {date_preset: 'today'}});
+                return Array.isArray(d?.data) ? d.data.slice(0, 10) : (Array.isArray(d) ? d.slice(0, 10) : []);
+              })().then(v => { live.metaAds = v; }).catch(() => { live.metaAds = {error: 'Meta Ads not connected yet in Profile.'}; }));
+            }
+            if (/\b(whatsapp|chat|message|messages)\b/i.test(question) && enabled('inbox') && c.b4uChatKey) {
+              tasks.push(b4uConversations(c)
+                .then(v => { live.whatsapp = (v.conversations || []).slice(0, 10).map(x => ({name: x.name, status: x.status, lastMessage: String(x.last_message_text || '').slice(0, 180)})); })
+                .catch(() => { live.whatsapp = {error: 'B4U.Chat unavailable.'}; }));
+            }
+            if (tasks.length) {
+              await Promise.all(tasks);
+              context.liveIntegrations = live;
+            }
+          }
           return answer(c, {question, history, context, customer, skillInstructions:instructions});
         }));
       }
