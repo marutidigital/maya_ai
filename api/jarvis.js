@@ -122,7 +122,7 @@ export function createHandler(store = createStore(), followups, skills) {
         const connections = {openai: ai, voice: voiceOut, transcription: voiceIn, search: search && ai};
         if (customer) return res.json({workspace: {id, name: workspace.name, industry: workspace.industry,
           timezone: workspace.timezone, assistant_name: workspace.assistant_name}, role, connections});
-        return res.json({workspace, ...await store.workspaceData(scope), role, connections: {
+        return res.json({workspace: {...workspace, greeting_name: c.ownerGreetingName || ''}, ...await store.workspaceData(scope), role, connections: {
           ...connections, ads: Boolean(c.metaToken || c.composioKey), google: Boolean(c.googleAccessToken || c.composioKey),
           bridge: Boolean(c.bridgeSecret), whatsapp: Boolean(c.b4uChatKey), composio: Boolean(c.composioKey),
           calls: Boolean(enabled('calls') && c.plivoAuthId && c.plivoAuthToken && c.plivoNumber)
@@ -159,6 +159,9 @@ export function createHandler(store = createStore(), followups, skills) {
             mode: 'local-summary'});
         }
         if (!ai) return fail(res, 503, 'OpenAI is not configured for this workspace.');
+        if (search && /\b(weather|temperature|forecast|search google|google search|look up|current news)\b/i.test(question)) {
+          return res.json(await use('web_search', () => answer(c, {question, search: true})));
+        }
         const history = readHistory(body.history);
         return res.json(await use(action, async () => {
           let instructions;

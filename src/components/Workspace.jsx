@@ -40,6 +40,32 @@ function Fields({id, children, onSubmit}) {
   </form>;
 }
 
+function BrandBadge({kind}) {
+  const badges = {
+    gmail: {bg: '#fef2f2', color: '#dc2626', label: 'M'},
+    googlecalendar: {bg: '#eff6ff', color: '#2563eb', label: '31'},
+    googlesheets: {bg: '#ecfdf5', color: '#16a34a', label: '⊞'},
+    metaads: {bg: '#eff6ff', color: '#1d4ed8', label: '∞'},
+    ads: {bg: '#eff6ff', color: '#1d4ed8', label: '∞'},
+    whatsapp: {bg: '#ecfdf5', color: '#16a34a', label: 'WA'},
+    bridge: {bg: '#ecfdf5', color: '#15803d', label: 'WA'},
+    google: {bg: '#fef3c7', color: '#d97706', label: 'G'},
+    openai: {bg: '#f3e8ff', color: '#7c3aed', label: '✦'},
+    search: {bg: '#e0f2fe', color: '#0284c7', label: '⊕'},
+    transcription: {bg: '#fff7ed', color: '#ea580c', label: '🎙'},
+    voice: {bg: '#fff7ed', color: '#ea580c', label: '♫'},
+    composio: {bg: '#eef2ff', color: '#4f46e5', label: '⚡'},
+    calls: {bg: '#fef2f2', color: '#e11d48', label: '☎'}
+  };
+  const b = badges[String(kind || '').toLowerCase()] || {bg: '#f1f5f9', color: '#334155', label: '•'};
+  return (
+    <span aria-hidden="true" style={{
+      display: 'inline-grid', placeItems: 'center', width: 28, height: 28, borderRadius: 8,
+      background: b.bg, color: b.color, fontWeight: 800, fontSize: 12, flex: 'none'
+    }}>{b.label}</span>
+  );
+}
+
 export function HomeDashboard({state, controller}) {
   const [question, setQuestion] = useState('');
   const [to, setTo] = useState('');
@@ -70,7 +96,7 @@ export function HomeDashboard({state, controller}) {
     <div className="home-dashboard">
       <header className="home-header">
         <div>
-          <h1>{greeting}, {state.data.workspace.name}!</h1>
+          <h1>{state.data.workspace.greeting_name ? `Hey ${state.data.workspace.greeting_name}, ${greeting.toLowerCase()}!` : `${greeting}, ${state.data.workspace.name}!`}</h1>
           <p className="home-subtitle">Manage leads, WhatsApp, emails, ads, and voice calls from one workspace.</p>
         </div>
         <div className="quick-pills">
@@ -442,6 +468,7 @@ const integrations = [
   ['transcription', 'ElevenLabs transcription', Mic], ['voice', 'ElevenLabs playback', AudioLines],
   ['ads', 'Meta Ads', ChartNoAxesColumnIncreasing], ['google', 'Google', CalendarDays],
   ['whatsapp', 'B4U.Chat WhatsApp', MessageSquare],
+  ['calls', 'Plivo Voice Calls', PhoneCall],
   ['composio', 'Composio OAuth', Sparkles],
   ['bridge', 'B4U.Chat inbound bridge', MessageSquare]
 ];
@@ -497,7 +524,7 @@ export function Profile({state, controller}) {
         {compState.configs.map(cfg => {
           const active = compState.connected.find(a => a.authConfigId === cfg.id || a.toolkit === cfg.toolkit);
           return <li key={cfg.id}>
-            <span className="integration-name"><Plug size={17} aria-hidden="true" /> {cfg.name}</span>
+            <span className="integration-name"><BrandBadge kind={cfg.toolkit} /> {cfg.name}</span>
             <span className="tag">{active ? active.status : 'Not connected'}</span>
             {data.role === 'owner' ? <button className="button secondary" disabled={compState.loading}
               onClick={() => void connectAccount(cfg.id)}>{active ? 'Reconnect' : 'Connect'}</button> : null}
@@ -508,8 +535,8 @@ export function Profile({state, controller}) {
     {!customer ? <section className="panel">
       <div className="panel-heading"><h2>Integrations</h2><Plug size={17} aria-hidden="true" /></div>
       <ul className="record-list">
-        {integrations.map(([key, label, Icon]) => <li key={key}>
-          <span className="integration-name"><Icon size={17} aria-hidden="true" /> {label}</span>
+        {integrations.map(([key, label]) => <li key={key}>
+          <span className="integration-name"><BrandBadge kind={key} /> {label}</span>
           <span className="tag">{demo ? 'Demo' : data.connections[key] ? 'Configured' : 'Unavailable'}</span>
         </li>)}
       </ul>
