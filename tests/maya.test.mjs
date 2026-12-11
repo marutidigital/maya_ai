@@ -81,6 +81,8 @@ function fixture(t) {
     seen.push({path, url, headers, data});
     const json = value => Response.json(value);
     if (settings.providerFailure) return new Response('Synthetic provider failure', {status: 503});
+    const custom = settings.provider?.(url, options, data);
+    if (custom) return custom;
     if (url.hostname === 'api.openai.com') {
       const search = data.tools?.length;
       return json({output: [...(search ? [{type: 'web_search_call', status: 'completed'}] : []),
@@ -98,6 +100,116 @@ function fixture(t) {
   });
   return {seen, messages, settings, workspaceReads, call: call.bind(null, handler)};
 }
+
+function updateCredentials(values) {
+  const credentials = JSON.parse(process.env.TENANT_SECRETS_JSON);
+  Object.assign(credentials[A], values);
+  process.env.TENANT_SECRETS_JSON = JSON.stringify(credentials);
+}
+
+test('Meta handles workspace chat first and Gemini receives a failed Meta request with the same style preferences', async t => {
+  const {seen, settings, call} = fixture(t);
+  updateCredentials({metaModelApiKey: 'model-only', geminiKey: 'gemini-only', metaToken: 'ads-only',
+    assistantSystemPrompt: 'Start with a plain-language answer.'});
+  let metaFails = false;
+  settings.provider = (url, _options, data) => {
+    if (url.hostname === 'api.meta.ai') return metaFails
+      ? Response.json({}, {status: 503})
+      : Response.json({output: [{type: 'message', content: [{type: 'output_text', text: 'Meta reply'}]}], usage: {total_tokens: 44}});
+    if (url.hostname === 'generativelanguage.googleapis.com') {
+      assert.match(data.systemInstruction.parts[0].text, /plain-language answer/);
+      return Response.json({candidates: [{content: {parts: [{text: 'Hidden thought', thought: true}, {text: 'Gemini reply'}]}}]});
+    }
+  };
+  const question = 'Can you clarify that?';
+  assert.equal((await call('assistant', {question})).body.answer, 'Meta reply');
+  const meta = seen.find(x => x.url?.hostname === 'api.meta.ai');
+  assert.equal(meta.headers.get('authorization'), 'Bearer model-only');
+  assert.equal(meta.data.store, false);
+  assert.match(meta.data.instructions, /plain-language answer/);
+  metaFails = true;
+  assert.equal((await call('assistant', {question})).body.answer, 'Gemini reply');
+  assert.ok(!seen.some(x => x.url?.hostname === 'api.openai.com'));
+});
+
+test('Gmail chat reads the inbox count and marked-important metadata with no model call', async t => {
+  const {seen, settings, call} = fixture(t);
+  settings.modules = [...modules, 'email'];
+  updateCredentials({googleAccessToken: 'synthetic-google', openaiKey: ''});
+  settings.provider = url => {
+    assert.equal(url.hostname, 'gmail.googleapis.com');
+    if (url.pathname.endsWith('/labels/INBOX')) return Response.json({messagesUnread: 5});
+    if (url.pathname.endsWith('/messages')) {
+      return Response.json({messages: url.searchParams.getAll('labelIds').includes('IMPORTANT') ? [] : [{id: 'latest'}]});
+    }
+    assert.equal(url.searchParams.get('format'), 'metadata');
+    return Response.json({payload: {headers: [{name: 'Subject', value: 'Tomorrow’s plans'}]}});
+  };
+  const question = 'Check my last email';
+  const response = await call('assistant', {question});
+  assert.equal(response.status, 200);
+  assert.match(response.body.answer, /5 unread emails.*no unread inbox emails marked important.*Tomorrow’s plans/);
+  assert.equal((await call('assistant', {question}, 'viewer-a')).body.mode, undefined);
+  assert.ok(!seen.some(x => x.path === 'reserve'));
+});
+
+test('calendar chat creates an editable proposal and only owner approval can insert a retry-safe event', async t => {
+  const {settings, call, seen} = fixture(t);
+  settings.modules = [...modules, 'calendar'];
+  updateCredentials({googleAccessToken: 'synthetic-google'});
+  let event;
+  settings.provider = (url, options, data) => {
+    assert.equal(url.hostname, 'www.googleapis.com');
+    if (options.method === 'POST') {
+      assert.equal(url.searchParams.get('sendUpdates'), 'all');
+      if (event) {
+        assert.equal(data.id, event.id);
+        return Response.json({}, {status: 409});
+      }
+      event = data;
+      return Response.json({id: data.id});
+    }
+    assert.ok(url.pathname.endsWith(event.id));
+    return Response.json(event);
+  };
+  const response = await call('assistant', {question: 'Can you add a meeting tomorrow 5:00 p.m. with Test Guest in my Google calendar'});
+  const proposal = response.body.calendarProposal;
+  assert.equal(proposal.title, 'Meeting with Test Guest');
+  assert.equal(proposal.time, '17:00');
+  assert.match(proposal.date, /^\d{4}-\d\d-\d\d$/);
+  assert.equal(seen.length, 0);
+  const meeting = {...proposal, guestEmail: 'guest@example.invalid'};
+  assert.equal((await call('calendar_create', meeting)).status, 400);
+  assert.equal((await call('calendar_create', {...meeting, approved: true}, 'viewer-a')).status, 403);
+  assert.equal(seen.length, 0);
+  const first = await call('calendar_create', {...meeting, approved: true});
+  assert.equal(first.status, 200);
+  assert.equal(first.body.guestInvited, true);
+  assert.equal(event.start.dateTime, `${proposal.date}T17:00:00Z`);
+  assert.deepEqual(event.attendees, [{email: 'guest@example.invalid'}]);
+  assert.equal((await call('calendar_create', {...meeting, approved: true})).status, 200);
+  assert.equal((await call('calendar_create', {...meeting, title: 'Changed', approved: true})).status, 409);
+});
+
+test('call chat asks for missing details and the owner must confirm recipient consent', async t => {
+  const {settings, call, seen} = fixture(t);
+  settings.modules = [...modules, 'calls'];
+  const question = 'Can you call Test Guest?';
+  assert.match((await call('assistant', {question})).body.answer, /Plivo isn’t configured/);
+  updateCredentials({plivoAuthId: 'test-id', plivoAuthToken: 'test-token', plivoNumber: '+14165550100'});
+  assert.deepEqual((await call('assistant', {question})).body.callProposal, {to: '', purpose: ''});
+  const proposal = (await call('assistant', {question: 'Call +1 (416) 555-0101 and say please call back'})).body.callProposal;
+  assert.deepEqual(proposal, {to: '+14165550101', purpose: 'please call back'});
+  assert.equal((await call('plivo_call', proposal)).status, 400);
+  assert.equal((await call('plivo_call', {...proposal, consent: true}, 'viewer-a')).status, 403);
+  assert.equal(seen.length, 0);
+  settings.provider = url => {
+    assert.equal(url.hostname, 'api.plivo.com');
+    return Response.json({}, {status: 401});
+  };
+  assert.match((await call('plivo_call', {...proposal, consent: true}, 'owner-a', {host: 'maya.example.invalid'})).body.error,
+    /Plivo rejected the credentials/);
+});
 
 test('metered workspace AI uses only aggregate data and rejects a second workspace', async t => {
   const {seen, call} = fixture(t);

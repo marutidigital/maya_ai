@@ -5,7 +5,7 @@ import {
   Layers3, Mic, PhoneCall, Plug, Sparkles, UserRound, UsersRound
 } from 'lucide-react';
 import {channels, greeting, metrics, stages} from '../controller.js';
-import {CallProposalCard} from './Assistant.jsx';
+import {CalendarProposalCard, CallProposalCard} from './Assistant.jsx';
 import {Followups} from './Followups.jsx';
 import {Skills} from './Skills.jsx';
 
@@ -200,6 +200,7 @@ function HomeAssistant({assistant, state, controller}) {
         </button>
       </div>
       {state.pendingCall ? <CallProposalCard proposal={state.pendingCall} controller={controller} busy={state.busy} /> : null}
+      {state.pendingMeeting ? <CalendarProposalCard proposal={state.pendingMeeting} controller={controller} busy={state.busy} /> : null}
       <form className="home-chat-form" onSubmit={submitChat}>
         <input type="text" value={question} onChange={e => setQuestion(e.target.value)}
           placeholder={`Ask ${assistant} anything…`} aria-label={`Ask ${assistant}`} disabled={state.busy} />
@@ -470,7 +471,7 @@ export function Inbox({state, controller}) {
 }
 
 const integrations = [
-  ['openai', 'OpenAI assistant', Sparkles], ['search', 'Public web search', Globe2],
+  ['openai', 'AI assistant', Sparkles], ['search', 'Public web search', Globe2],
   ['transcription', 'ElevenLabs transcription', Mic], ['voice', 'ElevenLabs playback', AudioLines],
   ['ads', 'Meta Ads', ChartNoAxesColumnIncreasing], ['google', 'Google', CalendarDays],
   ['whatsapp', 'B4U.Chat WhatsApp', MessageSquare],
@@ -518,6 +519,14 @@ export function Profile({state, controller}) {
       {demo ? <button className="button primary" onClick={controller.openSignIn}>Connect live workspace</button>
         : <button className="button secondary" onClick={controller.signOut}>Sign out</button>}
     </section>
+    {!demo && data.role === 'owner' ? <section className="panel profile-card">
+      <div className="panel-heading"><h2>Assistant configuration</h2></div>
+      <p>Edit the workspace entry in the server’s <code>TENANT_SECRETS_JSON</code>.</p>
+      <dl>
+        <div><dt>Reply style</dt><dd><code>assistantSystemPrompt</code></dd></div>
+        <div><dt>Spoken replies</dt><dd><code>elevenVoice</code> (ElevenLabs voice ID)</dd></div>
+      </dl>
+    </section> : null}
     {!customer && !demo && data.connections.composio ? <section className="panel">
       <div className="panel-heading">
         <h2>Connected Accounts (Composio)</h2>

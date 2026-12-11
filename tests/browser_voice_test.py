@@ -60,8 +60,20 @@ with sync_playwright() as p:
                 assert payload["audio_type"].startswith("audio/webm")
                 route.fulfill(json={"transcript": "What are your hours?"})
             elif action == "assistant":
-                assert payload["question"] == "What are your hours?"
-                route.fulfill(json={"answer": "Synthetic spoken answer."})
+                if payload["question"] == "Add a meeting tomorrow at 5 pm":
+                    route.fulfill(json={"answer": "Review the meeting details.", "calendarProposal": {
+                        "requestId": "00000000-0000-4000-8000-000000000002", "title": "Meeting",
+                        "date": "2030-12-16", "time": "17:00", "duration": 30, "timeZone": "UTC", "guestEmail": ""
+                    }})
+                else:
+                    assert payload["question"] == "What are your hours?"
+                    route.fulfill(json={"answer": "Synthetic spoken answer."})
+            elif action == "calendar_create":
+                assert payload["approved"] is True and payload["guestEmail"] == "guest@example.invalid"
+                assert payload["requestId"] == "00000000-0000-4000-8000-000000000002"
+                assert payload["time"] == "17:00"
+                route.fulfill(json={"title": payload["title"], "date": payload["date"], "time": payload["time"],
+                                    "timeZone": "UTC", "guestInvited": True})
             elif action == "speak":
                 assert payload["text"] == "Synthetic spoken answer."
                 route.fulfill(content_type="audio/wav", body=sample.getvalue())
@@ -86,6 +98,14 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Send", exact=True).click()
     expect(page.get_by_role("link", name="Source: Synthetic source")).to_have_attribute("href", "https://example.com/source")
     expect(page.get_by_role("link", name="Source: Unsafe citation")).to_have_count(0)
+    page.get_by_role("textbox", name="Ask MAYA").fill("Add a meeting tomorrow at 5 pm")
+    page.get_by_role("button", name="Send", exact=True).click()
+    review = page.get_by_role("form", name="Review calendar meeting")
+    expect(review.get_by_label("Time", exact=True)).to_have_value("17:00")
+    assert requests[-1] == "assistant" and "calendar_create" not in requests
+    review.get_by_label("Guest email (optional)").fill("guest@example.invalid")
+    review.get_by_role("button", name="Create event and send invitation").click()
+    expect(page.locator("#chatLog")).to_contain_text("The guest was invited.")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.set_viewport_size({"width": 320, "height": 667})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

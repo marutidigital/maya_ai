@@ -34,7 +34,9 @@ Existing code reads the first page of today's campaign insights when a tenant ha
 
 ## Google
 
-The current calendar and Gmail read paths use a short-lived authorized `googleAccessToken`. Calendar returns up to ten upcoming events. Gmail lists up to ten unread IDs and the provider's estimated count. The remaining Google work includes OAuth refresh, Gmail sync, Google Sheets and approved writes. [Google Calendar API](https://developers.google.com/calendar/api/v3/reference/events/list) · [Gmail API](https://developers.google.com/gmail/api/reference/rest/v1/users.messages/list).
+Gmail briefings report the unread inbox count and show up to three unread emails marked important. MAYA can read through direct Google OAuth or the workspace’s Gmail connection in Composio. Counts through Composio are qualified when the results are incomplete. Direct OAuth needs Gmail read access. [Gmail API](https://developers.google.com/workspace/gmail/api/guides/list-messages).
+
+Google Calendar supports reading upcoming events and preparing a meeting for owner review. To create confirmed events, provide a direct `googleAccessToken` with Calendar event write access such as `calendar.events`. Use the token for the intended primary calendar. The owner can add an optional guest email and explicitly confirm sending the invitation. Retrying the same approval uses the same event ID. Composio currently covers Calendar reads. OAuth refresh and live write verification are pending. [Calendar event creation](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert).
 
 ## Telephony, payments and travel
 
