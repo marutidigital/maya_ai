@@ -4,7 +4,7 @@ import {domAnimation, LazyMotion, MotionConfig} from 'motion/react';
 import {
   AudioLines, BriefcaseBusiness, ChevronRight, House, Inbox as InboxIcon, LogIn, LogOut, Menu, RefreshCw, Sparkles, UserRound, X
 } from 'lucide-react';
-import '@fontsource-variable/manrope/wght.css';
+import '@fontsource-variable/inter/wght.css';
 import './style.css';
 import {Assistant} from './components/Assistant.jsx';
 import {Business, HomeDashboard, Inbox, Profile} from './components/Workspace.jsx';
@@ -54,6 +54,7 @@ function Shell({state, children}) {
   }, []);
   return (
     <div className="app-shell">
+      <div className="workspace-ambient" aria-hidden="true" />
       <a className="skip-link" href="#main-content">Skip to content</a>
       <aside className="sidebar">
         <Brand />

@@ -92,13 +92,19 @@ export function HomeDashboard({state, controller}) {
   return (
     <div className="home-dashboard">
       <header className="home-header">
-        <div>
-          <p className="home-date">{date}</p>
-          <h1>{greeting(timeZone, now)}, {workspace.greeting_name || workspace.name}.</h1>
+        <div className="home-hero-art" aria-hidden="true">
+          <span className="hero-orbit" />
+          <span className="hero-orb" />
+          <span className="hero-bubble hero-bubble-top" />
+          <span className="hero-bubble hero-bubble-bottom" />
         </div>
-        <button type="button" className="button primary home-voice" onClick={() => controller.navigate('assistant')}>
-          <AudioLines size={18} aria-hidden="true" /> Talk to {assistant}
-        </button>
+        <div className="home-hero-copy">
+          <p className="home-date"><CalendarDays size={15} strokeWidth={1.6} aria-hidden="true" />{date}</p>
+          <h1>{greeting(timeZone, now)}, <span>{workspace.greeting_name || workspace.name}.</span></h1>
+          <button type="button" className="button primary home-voice" onClick={() => controller.navigate('assistant')}>
+            <AudioLines size={18} aria-hidden="true" /> Talk to {assistant}
+          </button>
+        </div>
       </header>
 
       <section aria-labelledby="workspace-overview">
@@ -107,7 +113,7 @@ export function HomeDashboard({state, controller}) {
           {cards.map(([label, count, Icon, target]) => (
             <button className="home-metric" key={label} type="button"
               onClick={() => target === 'inbox' ? controller.navigate('inbox') : controller.navigate('business', target)}>
-              <span className="metric-label"><Icon size={17} strokeWidth={1.7} aria-hidden="true" />{label}</span>
+              <span className="metric-label"><span className="metric-icon"><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>{label}</span>
               <strong>{count.toLocaleString()}</strong>
               <ArrowRight className="metric-arrow" size={16} aria-hidden="true" />
             </button>

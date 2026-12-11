@@ -10,6 +10,8 @@ with sync_playwright() as p:
     page.get_by_text('DEMO MODE',exact=True).wait_for()
     page.get_by_role("heading", name="Workspace overview").wait_for()
     expect(page.get_by_role('button', name='Total leads 6')).to_be_visible()
+    metrics = page.locator('.home-metric')
+    assert metrics.first.bounding_box()['y'] == metrics.last.bounding_box()['y']
     page.get_by_role('button', name='Briefing', exact=True).click()
     expect(page.get_by_role('log')).to_contain_text('6 leads')
     page.get_by_role('button', name='Talk to MAYA', exact=True).click()
@@ -45,6 +47,15 @@ with sync_playwright() as p:
     page.get_by_role('button',name='Home',exact=True).click()
     page.set_viewport_size({'width':390,'height':844})
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    assert metrics.first.bounding_box()['y'] < metrics.last.bounding_box()['y']
+    assert metrics.first.bounding_box()['width'] == metrics.last.bounding_box()['width']
+    mobile_controls = [
+        'button[aria-label="Open navigation"]', '.top-session', '.home-voice',
+        '.home-prompts button', '.home-chat-form button'
+    ]
+    for target in page.locator(','.join(mobile_controls)).all():
+        size = target.bounding_box()
+        assert size['width'] >= 44 and size['height'] >= 44
     menu = page.get_by_role('button', name='Open navigation')
     drawer = page.get_by_role('dialog', name='Navigation')
     expect(drawer).not_to_be_visible()
