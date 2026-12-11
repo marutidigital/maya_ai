@@ -1,10 +1,11 @@
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {
   ArrowDownToLine, ArrowRight, ArrowUp, AudioLines, BriefcaseBusiness, CalendarClock, CalendarDays, ChartNoAxesColumnIncreasing,
   CheckCheck, ClipboardList, Globe2, Inbox as InboxIcon, LayoutGrid, Mail, MessageSquare,
   Layers3, Mic, PhoneCall, Plug, Sparkles, UserRound, UsersRound
 } from 'lucide-react';
-import {channels, metrics, stages} from '../controller.js';
+import {channels, greeting, metrics, stages} from '../controller.js';
+import {CallProposalCard} from './Assistant.jsx';
 import {Followups} from './Followups.jsx';
 import {Skills} from './Skills.jsx';
 
@@ -67,23 +68,101 @@ function BrandBadge({kind}) {
 }
 
 export function HomeDashboard({state, controller}) {
-  const [question, setQuestion] = useState('');
-  const [to, setTo] = useState('');
-  const [purpose, setPurpose] = useState('');
-  const [consent, setConsent] = useState(false);
   const counts = metrics(state.data);
-  const assistant = state.data.workspace.assistant_name || 'MAYA';
-  const hour = Number(new Intl.DateTimeFormat('en-US', {
-    hour: 'numeric', hour12: false, timeZone: state.data.workspace.timezone || 'America/Toronto'
-  }).format(new Date()));
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const maximum = Math.max(1, ...stages.map(stage => state.data.leads.filter(lead => lead.stage === stage).length));
+  const {workspace, leads = []} = state.data;
+  const assistant = workspace.assistant_name || 'MAYA';
+  const now = new Date();
+  const timeZone = workspace.timezone || 'America/Toronto';
+  const dateOptions = {weekday: 'long', month: 'long', day: 'numeric'};
+  let date;
+  try {
+    date = new Intl.DateTimeFormat(undefined, {...dateOptions, timeZone}).format(now);
+  } catch {
+    date = new Intl.DateTimeFormat(undefined, dateOptions).format(now);
+  }
+  const pipeline = stages.map(stage => [stage, leads.filter(lead => lead.stage === stage).length]);
+  const maximum = Math.max(1, ...pipeline.map(([, count]) => count));
   const cards = [
     ['Total leads', counts.leads, UsersRound, 'leads'],
-    ['High priority', counts.hot, Sparkles, 'leads'],
-    ['Unread', counts.unread, InboxIcon, 'inbox'],
+    ['High priority', counts.hot, BriefcaseBusiness, 'leads'],
+    ['Unread messages', counts.unread, InboxIcon, 'inbox'],
     ['Open tasks', counts.tasks, ClipboardList, 'tasks']
   ];
+
+  return (
+    <div className="home-dashboard">
+      <header className="home-header">
+        <div className="home-hero-art" aria-hidden="true">
+          <span className="hero-orbit" />
+          <span className="hero-orb" />
+          <span className="hero-bubble hero-bubble-top" />
+          <span className="hero-bubble hero-bubble-bottom" />
+        </div>
+        <div className="home-hero-copy">
+          <p className="home-date"><CalendarDays size={15} strokeWidth={1.6} aria-hidden="true" />{date}</p>
+          <h1>{greeting(timeZone, now)}, <span>{workspace.greeting_name || workspace.name}.</span></h1>
+          <button type="button" className="button primary home-voice" onClick={() => controller.navigate('assistant')}>
+            <AudioLines size={18} aria-hidden="true" /> Talk to {assistant}
+          </button>
+        </div>
+      </header>
+
+      <section aria-labelledby="workspace-overview">
+        <h2 className="overview-heading" id="workspace-overview">Workspace overview</h2>
+        <div className="home-metrics">
+          {cards.map(([label, count, Icon, target]) => (
+            <button className="home-metric" key={label} type="button"
+              onClick={() => target === 'inbox' ? controller.navigate('inbox') : controller.navigate('business', target)}>
+              <span className="metric-label"><span className="metric-icon"><Icon size={17} strokeWidth={1.7} aria-hidden="true" /></span>{label}</span>
+              <strong>{count.toLocaleString()}</strong>
+              <ArrowRight className="metric-arrow" size={16} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <div className="home-grid">
+        <div className="home-left">
+          <section className="panel home-panel" aria-labelledby="home-pipeline">
+            <div className="panel-heading">
+              <h2 id="home-pipeline">Lead pipeline</h2>
+              <button type="button" className="text-button" onClick={() => controller.navigate('business', 'leads')}>
+                View leads <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <ul className="stage-chart">
+              {pipeline.map(([stage, count]) => (
+                <li key={stage}>
+                  <span>{stage}</span>
+                  <meter min={0} max={maximum} value={count} aria-label={stage + ' leads'} />
+                  <strong>{count}</strong>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <div className="home-shortcuts" role="group" aria-label="Workspace shortcuts">
+            <button type="button" className="button secondary" onClick={() => controller.navigate('inbox')}>
+              <MessageSquare size={17} strokeWidth={1.7} aria-hidden="true" /> WhatsApp
+              <ArrowRight size={15} aria-hidden="true" />
+            </button>
+            <button type="button" className="button secondary" onClick={() => controller.navigate('business', 'ads')}>
+              <ChartNoAxesColumnIncreasing size={17} strokeWidth={1.7} aria-hidden="true" /> Meta Ads
+              <ArrowRight size={15} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <HomeAssistant assistant={assistant} state={state} controller={controller} />
+      </div>
+    </div>
+  );
+}
+
+function HomeAssistant({assistant, state, controller}) {
+  const [question, setQuestion] = useState('');
+  const log = useRef(null);
+  useEffect(() => {
+    log.current.scrollTop = log.current.scrollHeight;
+  }, [state.chat, state.busy]);
 
   function submitChat(event) {
     event.preventDefault();
@@ -93,115 +172,42 @@ export function HomeDashboard({state, controller}) {
   }
 
   return (
-    <div className="home-dashboard">
-      <header className="home-header">
-        <div>
-          <h1>{state.data.workspace.greeting_name ? `Hey ${state.data.workspace.greeting_name}, ${greeting.toLowerCase()}!` : `${greeting}, ${state.data.workspace.name}!`}</h1>
-          <p className="home-subtitle">Manage leads, WhatsApp, emails, ads, and voice calls from one workspace.</p>
-        </div>
-        <div className="quick-pills">
-          <button type="button" className="pill-btn" onClick={() => void controller.ask('Give me today’s briefing')}>
-            <Sparkles size={14} /> Briefing
-          </button>
-          <button type="button" className="pill-btn" onClick={() => void controller.ask('Check my latest emails')}>
-            <Mail size={14} /> Check Email
-          </button>
-          <button type="button" className="pill-btn" onClick={() => controller.navigate('inbox')}>
-            <MessageSquare size={14} /> WhatsApp
-          </button>
-          <button type="button" className="pill-btn" onClick={() => controller.navigate('business', 'ads')}>
-            <ChartNoAxesColumnIncreasing size={14} /> Meta Ads
-          </button>
-        </div>
-      </header>
-
-      <div className="home-grid">
-        <div className="home-left">
-          <div className="metrics-grid">
-            {cards.map(([label, count, Icon, target]) => (
-              <button className="metric" key={label} type="button"
-                onClick={() => target === 'inbox' ? controller.navigate('inbox') : controller.navigate('business', target)}>
-                <span><Icon size={16} aria-hidden="true" />{label}</span>
-                <strong>{count}</strong>
-                <ArrowRight className="metric-arrow" size={17} aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-
-          <section className="panel">
-            <div className="panel-heading">
-              <h2>Pipeline Summary</h2>
-              <button className="text-button" onClick={() => controller.navigate('business', 'leads')}>
-                Open CRM <ArrowRight size={14} />
-              </button>
-            </div>
-            <div className="stage-bars">
-              {stages.map(stage => {
-                const count = state.data.leads.filter(lead => lead.stage === stage).length;
-                return (
-                  <div className="stage-row" key={stage}>
-                    <span>{stage}</span>
-                    <meter min={0} max={maximum} value={count} aria-label={stage + ' leads'} />
-                    <strong>{count}</strong>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        </div>
-
-        <aside className="panel home-ai-card" aria-label={assistant + ' AI Assistant'}>
-          <div className="panel-heading">
-            <span className="ai-pill"><Sparkles size={14} /> {assistant} AI</span>
-            <button type="button" className="text-button" onClick={() => controller.navigate('assistant')}>
-              Voice mode <Mic size={14} />
-            </button>
-          </div>
-          <div className="home-chat-log">
-            {state.chat.length ? state.chat.slice(-6).map(entry => (
-              <div key={entry.id} className={'home-bubble' + (entry.me ? ' me' : '')}>
-                <small>{entry.me ? 'You' : assistant}</small>
-                <p>{entry.text}</p>
-              </div>
-            )) : (
-              <p className="empty">Ask {assistant} to check emails, summarize leads, or draft a call (e.g. "Call +14165550100 for a meeting with Pankaj at 9 PM").</p>
-            )}
-            {state.busy ? <p className="empty">Thinking…</p> : null}
-          </div>
-          {state.pendingCall ? (
-            <div className="approval-item call-proposal">
-              <div className="grow">
-                <strong><PhoneCall size={14} /> Confirm Outbound Call</strong>
-                <div className="call-fields">
-                  <input type="text" value={to || state.pendingCall.to} onChange={e => setTo(e.target.value)} aria-label="Phone number" />
-                  <input type="text" value={purpose || state.pendingCall.purpose} onChange={e => setPurpose(e.target.value)} aria-label="Call message" />
-                </div>
-                <label className="consent-check">
-                  <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
-                  <span>Recipient consented to this call</span>
-                </label>
-              </div>
-              <div className="panel-actions">
-                <button type="button" className="button primary" disabled={state.busy || !consent}
-                  onClick={() => void controller.placeCall({
-                    to: (to || state.pendingCall.to).trim(),
-                    purpose: (purpose || state.pendingCall.purpose).trim(),
-                    consent
-                  })}>Place Call</button>
-                <button type="button" className="button secondary" onClick={controller.cancelCall}>Cancel</button>
-              </div>
-            </div>
-          ) : null}
-          <form className="home-chat-form" onSubmit={submitChat}>
-            <input type="text" value={question} onChange={e => setQuestion(e.target.value)}
-              placeholder={`Ask ${assistant} anything…`} aria-label={`Ask ${assistant}`} disabled={state.busy} />
-            <button type="submit" className="button primary" disabled={state.busy || !question.trim()} aria-label="Send">
-              <ArrowUp size={17} />
-            </button>
-          </form>
-        </aside>
+    <aside className="panel home-panel home-ai-card" aria-labelledby="home-assistant">
+      <div className="panel-heading">
+        <h2 id="home-assistant"><span><Sparkles size={17} strokeWidth={1.7} aria-hidden="true" /></span>{assistant} assistant</h2>
       </div>
-    </div>
+      <div ref={log} className="home-chat-log" role="log" aria-label="Conversation">
+        {state.chat.slice(-6).map(entry => (
+          <div key={entry.id} className={'home-bubble' + (entry.me ? ' me' : '')}>
+            <small>{entry.me ? 'You' : assistant}</small>
+            <p>{entry.text}</p>
+          </div>
+        ))}
+        {!state.chat.length ? (
+          <div className="home-chat-empty">
+            <p>What would you like to do?</p>
+            <p>Get a briefing, check your email, or prepare a call.</p>
+          </div>
+        ) : null}
+        {state.busy ? <p className="empty">Thinking…</p> : null}
+      </div>
+      <div className="home-prompts" role="group" aria-label="Suggested prompts">
+        <button type="button" disabled={state.busy} onClick={() => void controller.ask('Give me today’s briefing')}>
+          <ClipboardList size={15} strokeWidth={1.7} aria-hidden="true" /> Briefing
+        </button>
+        <button type="button" disabled={state.busy} onClick={() => void controller.ask('Check my latest emails')}>
+          <Mail size={15} strokeWidth={1.7} aria-hidden="true" /> Check email
+        </button>
+      </div>
+      {state.pendingCall ? <CallProposalCard proposal={state.pendingCall} controller={controller} busy={state.busy} /> : null}
+      <form className="home-chat-form" onSubmit={submitChat}>
+        <input type="text" value={question} onChange={e => setQuestion(e.target.value)}
+          placeholder={`Ask ${assistant} anything…`} aria-label={`Ask ${assistant}`} disabled={state.busy} />
+        <button type="submit" className="button primary" disabled={state.busy || !question.trim()} aria-label="Send">
+          <ArrowUp size={17} aria-hidden="true" />
+        </button>
+      </form>
+    </aside>
   );
 }
 

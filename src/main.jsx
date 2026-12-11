@@ -2,9 +2,9 @@ import {useEffect, useRef, useSyncExternalStore} from 'react';
 import {createRoot} from 'react-dom/client';
 import {domAnimation, LazyMotion, MotionConfig} from 'motion/react';
 import {
-  AudioLines, BriefcaseBusiness, ChevronRight, House, Inbox as InboxIcon, LogIn, LogOut, RefreshCw, Sparkles, UserRound, X
+  AudioLines, BriefcaseBusiness, ChevronRight, House, Inbox as InboxIcon, LogIn, LogOut, Menu, RefreshCw, Sparkles, UserRound, X
 } from 'lucide-react';
-import '@fontsource-variable/manrope/wght.css';
+import '@fontsource-variable/inter/wght.css';
 import './style.css';
 import {Assistant} from './components/Assistant.jsx';
 import {Business, HomeDashboard, Inbox, Profile} from './components/Workspace.jsx';
@@ -23,36 +23,54 @@ function Brand() {
   </div>;
 }
 
-function Navigation({state, compact = false}) {
+function Navigation({state, onSelect}) {
   const customer = !state.demo && state.data.role === 'customer';
   return (
-    <nav className={compact ? 'bottom-nav' : 'side-nav'} aria-label={compact ? 'Mobile navigation' : 'Workspace navigation'}>
+    <nav className="side-nav" aria-label="Workspace navigation">
       {navigation.filter(([key]) => !customer || ['assistant', 'profile'].includes(key))
         .map(([key, label, Icon]) => <button key={key} aria-current={state.page === key ? 'page' : undefined}
-          type="button" onClick={() => controller.navigate(key)}>
-          <Icon size={20} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span>
+          type="button" onClick={() => { onSelect?.(); controller.navigate(key); }}>
+          <Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span>
         </button>)}
     </nav>
   );
 }
 
+function WorkspaceIdentity({name}) {
+  return <div className="workspace-id">
+    <span className="workspace-avatar" aria-hidden="true">{name.trim().slice(0, 1)}</span>
+    <strong>{name}</strong>
+  </div>;
+}
+
 function Shell({state, children}) {
   const {workspace} = state.data;
+  const drawer = useRef(null);
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const closeOnDesktop = event => { if (event.matches) drawer.current?.close(); };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  }, []);
   return (
     <div className="app-shell">
+      <div className="workspace-ambient" aria-hidden="true" />
       <a className="skip-link" href="#main-content">Skip to content</a>
       <aside className="sidebar">
         <Brand />
-        <div className="workspace-id">
-          <span className="workspace-avatar" aria-hidden="true">{workspace.name.trim().slice(0, 1)}</span>
-          <div><strong>{workspace.name}</strong><small>{state.demo ? 'Sample workspace' : 'Workspace'}</small></div>
-        </div>
         <Navigation state={state} />
+        <WorkspaceIdentity name={workspace.name} />
       </aside>
       <div className="app-body">
         <header className="topbar">
-          <div className="mobile-brand"><Brand /></div>
-          <div className="topbar-location"><span>{workspace.name}</span><ChevronRight size={14} aria-hidden="true" />
+          <div className="mobile-brand">
+            <button className="icon-button" type="button" aria-label="Open navigation"
+              aria-haspopup="dialog" aria-controls="mobile-navigation" onClick={() => drawer.current.showModal()}>
+              <Menu size={20} aria-hidden="true" />
+            </button>
+            <Brand />
+          </div>
+          <div className="topbar-location"><span>Workspace</span><ChevronRight size={14} aria-hidden="true" />
             <span>{navigation.find(([key]) => key === state.page)?.[1]}</span></div>
           <div className="topbar-actions">
             <span className="mode-badge"><i aria-hidden="true" />{
@@ -70,7 +88,18 @@ function Shell({state, children}) {
           {children}
         </main>
       </div>
-      <Navigation state={state} compact />
+      <dialog ref={drawer} className="nav-drawer" id="mobile-navigation" aria-label="Navigation">
+        <div className="drawer-content">
+          <div className="drawer-heading">
+            <Brand />
+            <button className="icon-button" type="button" aria-label="Close navigation" onClick={() => drawer.current.close()}>
+              <X size={20} aria-hidden="true" />
+            </button>
+          </div>
+          <Navigation state={state} onSelect={() => drawer.current.close()} />
+          <WorkspaceIdentity name={workspace.name} />
+        </div>
+      </dialog>
     </div>
   );
 }

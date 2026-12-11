@@ -1,4 +1,4 @@
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 import os
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox'])
@@ -8,8 +8,14 @@ with sync_playwright() as p:
     page.on('console', lambda message: errors.append(message.text) if 'Content Security Policy' in message.text else None)
     page.goto(os.environ.get('BASE_URL','http://localhost:3000'))
     page.get_by_text('DEMO MODE',exact=True).wait_for()
-    page.get_by_role("heading", name="How can I help you today?").wait_for()
-    page.get_by_role("button", name="MAYA", exact=True).click()
+    page.get_by_role("heading", name="Workspace overview").wait_for()
+    expect(page.get_by_role('button', name='Total leads 6')).to_be_visible()
+    metrics = page.locator('.home-metric')
+    assert metrics.first.bounding_box()['y'] == metrics.last.bounding_box()['y']
+    page.get_by_role('button', name='Briefing', exact=True).click()
+    expect(page.get_by_role('log')).to_contain_text('6 leads')
+    page.get_by_role('button', name='Talk to MAYA', exact=True).click()
+    expect(page.get_by_role('heading', name='Talk to MAYA')).to_be_visible()
     page.get_by_text('Quick commands', exact=True).click()
     page.get_by_role('button',name='Show hot leads',exact=True).click()
     page.get_by_text('Aman S. (92)',exact=False).wait_for()
@@ -41,17 +47,42 @@ with sync_playwright() as p:
     page.get_by_role('button',name='Home',exact=True).click()
     page.set_viewport_size({'width':390,'height':844})
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    assert page.get_by_role('navigation', name='Mobile navigation').get_by_role('button').count() == 5
+    assert metrics.first.bounding_box()['y'] < metrics.last.bounding_box()['y']
+    assert metrics.first.bounding_box()['width'] == metrics.last.bounding_box()['width']
+    mobile_controls = [
+        'button[aria-label="Open navigation"]', '.top-session', '.home-voice',
+        '.home-prompts button', '.home-chat-form button'
+    ]
+    for target in page.locator(','.join(mobile_controls)).all():
+        size = target.bounding_box()
+        assert size['width'] >= 44 and size['height'] >= 44
+    menu = page.get_by_role('button', name='Open navigation')
+    drawer = page.get_by_role('dialog', name='Navigation')
+    expect(drawer).not_to_be_visible()
+    menu.click()
+    expect(drawer.get_by_role('navigation').get_by_role('button')).to_have_count(5)
+    expect(drawer.get_by_role('button', name='Home')).to_have_attribute('aria-current', 'page')
+    page.keyboard.press('Escape')
+    expect(drawer).not_to_be_visible()
+    expect(menu).to_be_focused()
+    menu.click()
+    drawer.get_by_role('button', name='Inbox').click()
+    expect(drawer).not_to_be_visible()
+    expect(page.get_by_role('heading', name='Inbox', exact=True)).to_be_visible()
+    menu.click()
+    page.set_viewport_size({'width':1280,'height':900})
+    expect(drawer).not_to_be_visible()
+    page.get_by_role('button', name='Home', exact=True).click()
     page.set_viewport_size({'width':320,'height':667})
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    assert page.evaluate('''document.querySelector('.home-scene .quick-prompts').getBoundingClientRect().bottom
-        <= document.querySelector('.composer').getBoundingClientRect().top''')
+    expect(page.get_by_role('textbox', name='Ask MAYA')).to_be_editable()
     page.evaluate('navigator.serviceWorker.ready')
     page.wait_for_function('!!navigator.serviceWorker.controller')
     page.context.set_offline(True)
     page.reload()
-    page.get_by_role('heading', name='How can I help you today?').wait_for()
-    page.get_by_role('button', name='Hot leads', exact=True).click()
+    page.get_by_role('heading', name='Workspace overview').wait_for()
+    page.get_by_role('textbox', name='Ask MAYA').fill('Show hot leads')
+    page.get_by_role('button', name='Send', exact=True).click()
     page.get_by_text('Aman S. (92)', exact=False).wait_for()
     assert not errors,errors
     browser.close()
