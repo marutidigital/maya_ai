@@ -1,0 +1,15 @@
+-- Template. Replace placeholders with verified Supabase Auth user and workspace UUIDs.
+-- insert into public.workspaces (id, name, industry, timezone, currency, assistant_name, modules)
+-- values ('WORKSPACE_UUID', 'YOUR_BUSINESS', 'general', 'America/Toronto', 'CAD', 'MAYA',
+--   array['inbox','crm','tasks','voice','web_search','customer_voice']);
+--
+-- insert into public.memberships (workspace_id, user_id, role) values
+--   ('WORKSPACE_UUID','CONFIRMED_OWNER_USER_UUID','owner'),
+--   ('WORKSPACE_UUID','CONFIRMED_CUSTOMER_USER_UUID','customer');
+--
+-- Example pilot caps. Adjust to your provider limits and expected traffic.
+-- insert into public.provider_limits (workspace_id, operation, daily_attempts, member_attempts_per_minute) values
+--   ('WORKSPACE_UUID','assistant',100,5),
+--   ('WORKSPACE_UUID','web_search',25,3),
+--   ('WORKSPACE_UUID','transcribe',100,5),
+--   ('WORKSPACE_UUID','speak',100,5);

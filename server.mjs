@@ -1,0 +1,59 @@
+import http from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {resolve, extname, sep} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import handler from './api/jarvis.js';
+import {MAX_AUDIO_JSON_BYTES} from './lib/maya.js';
+import deployment from './vercel.json' with {type: 'json'};
+
+try {
+  process.loadEnvFile('.env.local');
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
+
+const root = fileURLToPath(new URL('./public', import.meta.url));
+const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
+  '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png'};
+const securityHeaders = deployment.headers.find(rule => rule.source === '/(.*)').headers;
+const port = Number(process.env.PORT || 3000);
+const host = process.env.MAYA_LISTEN_HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
+
+const server = http.createServer(async (req, res) => {
+  for (const {key, value} of securityHeaders) res.setHeader(key, value);
+  try {
+    const path = new URL(req.url, 'http://localhost').pathname;
+    if (path === '/api/jarvis') {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > MAX_AUDIO_JSON_BYTES + 4096) {
+          res.writeHead(413, {'Content-Type': 'application/json'});
+          return res.end(JSON.stringify({error: 'Request is too large.'}));
+        }
+        chunks.push(chunk);
+      }
+      req.body = Buffer.concat(chunks).toString('utf8');
+      res.status = status => (res.statusCode = status, res);
+      res.json = body => {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(body));
+      };
+      res.send = body => res.end(body);
+      return await handler(req, res);
+    }
+    const target = resolve(root, '.' + (path === '/' ? '/index.html' : path));
+    if (!target.startsWith(root + sep)) {
+      res.writeHead(403);
+      return res.end();
+    }
+    const body = await readFile(target);
+    res.setHeader('Content-Type', types[extname(target)] || 'application/octet-stream');
+    res.end(body);
+  } catch {
+    if (!res.headersSent) res.writeHead(404);
+    res.end('Not found');
+  }
+});
+server.listen(port, host, () => console.log('B4U MAYA listening on port ' + server.address().port));

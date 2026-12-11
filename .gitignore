@@ -1,0 +1,10 @@
+.env*
+!.env.example
+node_modules/
+.vercel/
+supabase/.temp/
+android/.gradle/
+android/local.properties
+**/build/
+__pycache__/
+maya_*_hostinger.zip

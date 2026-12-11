@@ -1,0 +1,44 @@
+# Vercel setup for B4U MAYA
+
+1. Create a new private GitHub repository and import this folder into a **separate** Vercel project. Use framework preset **Other**, output directory `public` and Node.js **22**. The current function path is `/api/jarvis`.
+2. Use a separate Supabase project for the isolated pilot. Apply the SQL in [Database setup](DATABASE.md), verify its grants and provision separate synthetic owner and customer accounts. Add limits for each operation you will test.
+3. In the MAYA Vercel project, open **Settings → Environment Variables** and add the names below. Use dedicated test keys in Preview. Enter secrets directly in Vercel, using the **Secret** type for server credentials and tenant configuration.
+4. Redeploy after saving environment variables. Run the authorized preview smoke tests in [Testing](TESTING.md). Use a dedicated HTTPS hostname for Android and update `mayaAppOrigin` before building the optional wrapper.
+5. For WhatsApp, have the authorized B4U.Chat maintainer validate the existing API and event contract. Use a test account and the signed handoff in [Integrations](INTEGRATIONS.md).
+
+| Vercel variable | Value |
+|---|---|
+| `SUPABASE_URL` | Dedicated MAYA Supabase project URL |
+| `SUPABASE_PUBLISHABLE_KEY` | Dedicated project's publishable key |
+| `SUPABASE_SECRET_KEY` | Dedicated project's server-only secret key, required for metering and inbound message writes |
+| `SUPABASE_SERVICE_ROLE_KEY` | Legacy service-role JWT fallback if the separate project still uses one |
+| `TENANT_SECRETS_JSON` | JSON object keyed by lower-case workspace UUID |
+
+For the last variable, use the following shape. Replace the sample UUID with the real workspace ID from your separate Supabase project. Paste raw JSON in Vercel without surrounding shell quotes. Omit optional fields for providers you have not enabled.
+
+```json
+{
+  "00000000-0000-4000-8000-000000000001": {
+    "openaiKey": "REPLACE_IN_VERCEL",
+    "openaiModel": "gpt-6-luna",
+    "openaiSearchModel": "gpt-6-luna",
+    "elevenKey": "REPLACE_IN_VERCEL",
+    "elevenVoice": "AUTHORIZED_VOICE_ID",
+    "elevenSttModel": "scribe_v3",
+    "elevenTtsModel": "eleven_multilingual_v2",
+    "customerKnowledge": "Approved public business facts go here.",
+    "bridgeSecret": "TENANT_SPECIFIC_RANDOM_SIGNING_SECRET"
+  }
+}
+```
+
+- OpenAI requires a model available to the tenant's project. Enable the `web_search` workspace module and set a `web_search` quota for the search control.
+- ElevenLabs requires a key with access to Speech to Text and Text to Speech. Enable `voice` and set `transcribe`, `assistant` and `speak` quotas. Enable `customer_voice` for the separate customer portal. Test permission, transcription, autoplay and tap-to-replay on the target phone.
+- The B4U.Chat maintainer configures the matching bridge signing secret on its authorized forwarding service. Keys alone do not forward messages.
+- Meta and Google read options use `metaToken`, `metaVersion`, `metaAdAccount` and `googleAccessToken` as described in [Integrations](INTEGRATIONS.md).
+
+Local development reads `.env.local` when it exists. Copy [.env.example](../.env.example) and use isolated testing credentials. Use the synthetic demo for credential-free development.
+
+The environment JSON is a bootstrap configuration for a small pilot. Use a managed encrypted store and credential rotation before broad rollout. Request quotas count attempted provider operations. They do not represent a monetary ceiling or the provider invoice.
+
+References [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys) and [Vercel function duration](https://vercel.com/docs/functions/configuring-functions/duration).

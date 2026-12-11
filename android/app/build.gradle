@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' }
+
+def mayaOrigin = providers.gradleProperty('mayaAppOrigin').orElse('https://example.invalid').get()
+if (!(mayaOrigin ==~ /https:\/\/[A-Za-z0-9.-]+/)) {
+    throw new GradleException('mayaAppOrigin must be a bare HTTPS origin without a port or path')
+}
+
+android {
+    namespace 'chat.b4u.jarvis'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'chat.b4u.jarvis'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        buildConfigField 'String', 'MAYA_APP_ORIGIN', '"' + mayaOrigin + '"'
+    }
+}
