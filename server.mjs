@@ -1,5 +1,5 @@
 import http from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {access, readFile} from 'node:fs/promises';
 import {resolve, extname, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import handler from './api/jarvis.js';
@@ -12,9 +12,15 @@ try {
   if (error.code !== 'ENOENT') throw error;
 }
 
-const root = fileURLToPath(new URL('./public', import.meta.url));
+const root = fileURLToPath(new URL('./dist', import.meta.url));
+try {
+  await access(resolve(root, 'index.html'));
+} catch {
+  console.error('MAYA frontend build is missing. Run npm run build before starting the server.');
+  process.exit(1);
+}
 const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
-  '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png'};
+  '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2'};
 const securityHeaders = deployment.headers.find(rule => rule.source === '/(.*)').headers;
 const port = Number(process.env.PORT || 3000);
 const host = process.env.MAYA_LISTEN_HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');

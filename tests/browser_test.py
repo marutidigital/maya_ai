@@ -5,9 +5,11 @@ with sync_playwright() as p:
     page=browser.new_page(viewport={'width':1280,'height':900},accept_downloads=True)
     errors=[]
     page.on('pageerror',lambda error:errors.append(str(error)))
+    page.on('console', lambda message: errors.append(message.text) if 'Content Security Policy' in message.text else None)
     page.goto(os.environ.get('BASE_URL','http://localhost:3000'))
     page.get_by_text('DEMO MODE',exact=True).wait_for()
-    page.get_by_role('button',name='Talk to MAYA').click()
+    page.get_by_role("heading", name="How can I help you today?").wait_for()
+    page.get_by_role("button", name="MAYA", exact=True).click()
     page.get_by_text('Quick commands', exact=True).click()
     page.get_by_role('button',name='Show hot leads',exact=True).click()
     page.get_by_text('Aman S. (92)',exact=False).wait_for()
@@ -17,6 +19,7 @@ with sync_playwright() as p:
     page.get_by_role('button',name='Inbox',exact=True).click()
     page.get_by_role('button',name='Mark read').first.click()
     assert page.get_by_role('button',name='Mark read').count()==4
+    page.get_by_role('button',name='Business',exact=True).click()
     page.get_by_role('button',name='Leads',exact=True).click()
     page.locator('#leadForm input[name=name]').fill('Test prospect')
     page.locator('#leadForm input[name=requirement]').fill('Test travel')
@@ -35,9 +38,21 @@ with sync_playwright() as p:
     assert page.locator('input[data-task]').first.is_checked()
     page.get_by_role('button',name='Ads',exact=True).click()
     page.get_by_text('Canada → India flights',exact=True).wait_for()
-    page.get_by_role('button',name='Overview',exact=True).click()
+    page.get_by_role('button',name='Home',exact=True).click()
     page.set_viewport_size({'width':390,'height':844})
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    assert page.get_by_role('navigation', name='Mobile navigation').get_by_role('button').count() == 5
+    page.set_viewport_size({'width':320,'height':667})
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    assert page.evaluate('''document.querySelector('.home-scene .quick-prompts').getBoundingClientRect().bottom
+        <= document.querySelector('.composer').getBoundingClientRect().top''')
+    page.evaluate('navigator.serviceWorker.ready')
+    page.wait_for_function('!!navigator.serviceWorker.controller')
+    page.context.set_offline(True)
+    page.reload()
+    page.get_by_role('heading', name='How can I help you today?').wait_for()
+    page.get_by_role('button', name='Hot leads', exact=True).click()
+    page.get_by_text('Aman S. (92)', exact=False).wait_for()
     assert not errors,errors
     browser.close()
     print('PASS: dashboard, hot leads, simulated approval, inbox, CRM, stage change, CSV, tasks, ads, mobile width and no JS page errors')

@@ -35,6 +35,8 @@ with sync_playwright() as p:
         requests.append(action)
         if action == "login":
             route.fulfill(json={"access_token": "synthetic-token"})
+        elif action == "logout":
+            route.fulfill(json={"ok": True})
         elif action == "workspaces":
             route.fulfill(json=[{"role": role, "workspaces": WORKSPACE}])
         else:
@@ -78,8 +80,8 @@ with sync_playwright() as p:
 
     sign_in()
     expect(page.get_by_text("LIVE WORKSPACE", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Talk to MAYA").click()
-    page.get_by_role("checkbox", name="Search the public web").check()
+    page.get_by_role("button", name="MAYA", exact=True).click()
+    page.get_by_role("button", name="Search the public web").click()
     page.get_by_role("textbox", name="Ask MAYA").fill("Find public information")
     page.get_by_role("button", name="Send", exact=True).click()
     expect(page.get_by_role("link", name="Source: Synthetic source")).to_have_attribute("href", "https://example.com/source")
@@ -91,7 +93,7 @@ with sync_playwright() as p:
     sign_in()
     expect(page.get_by_text("CUSTOMER ASSISTANT", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Inbox", exact=True)).to_have_count(0)
-    expect(page.get_by_role("checkbox", name="Search the public web")).to_have_count(0)
+    expect(page.get_by_role("button", name="Search the public web")).to_have_count(0)
     expect(page.get_by_text("Synthetic public result.")).to_have_count(0)
     page.get_by_role("button", name="Start microphone").click()
     expect(page.locator("#voiceStatus")).to_have_text("Listening")
@@ -101,6 +103,7 @@ with sync_playwright() as p:
     expect(page.locator("#chatLog .me")).to_contain_text("What are your hours?")
     expect(page.locator("#chatLog .bubble:not(.me)").last).to_contain_text("Synthetic spoken answer.")
     expect(page.locator("#voiceStatus")).to_have_text("Speaking")
+    page.wait_for_function("() => Number(document.querySelector('.assistant-scene').style.getPropertyValue('--voice-level')) > 0.05")
     page.get_by_role("button", name="Stop audio").click()
     expect(page.locator("#voiceStatus")).to_have_text("Ready")
     page.get_by_role("button", name="Listen to answer").click()

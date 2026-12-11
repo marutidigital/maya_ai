@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "outputDirectory": "public",
+  "outputDirectory": "dist",
   "installCommand": "npm ci",
   "headers": [
     {
@@ -31,7 +31,9 @@
   ],
   "functions": {
     "api/jarvis.js": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "skills/**/SKILL.md"
     }
-  }
+  },
+  "buildCommand": "npm run build"
 }

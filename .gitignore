@@ -8,3 +8,4 @@ android/local.properties
 **/build/
 __pycache__/
 maya_*_hostinger.zip
+dist/

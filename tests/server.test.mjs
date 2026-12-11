@@ -10,7 +10,7 @@ test('standalone production server serves MAYA and its API outside the project d
   const child = spawn(process.execPath, [executable], {
     cwd: tmpdir(), stdio: ['ignore', 'pipe', 'inherit'],
     env: {...process.env, PORT: '0', NODE_ENV: 'production', MAYA_LISTEN_HOST: '127.0.0.1',
-      SUPABASE_URL: '', SUPABASE_PUBLISHABLE_KEY: ''}
+      DATABASE_URL: '', DB_USER: '', DB_NAME: '', DB_PASSWORD: ''}
   });
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null) {

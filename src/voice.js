@@ -2,7 +2,7 @@ const RECORD_SECONDS = 30;
 const MAX_RECORD_BYTES = 2 * 1024 * 1024;
 const formats = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'];
 
-export function createVoice({onState, onRecording, onError}) {
+export function createVoice({onState, onSignal, onRecording, onError}) {
   let currentRecording, currentPlayback, context;
   let micGeneration = 0, recognition;
 
@@ -17,6 +17,7 @@ export function createVoice({onState, onRecording, onError}) {
     }
     if (!active) return;
     clearTimeout(active.timer);
+    active.stopMeter?.();
     if (cancel) active.recorder.onstop = null;
     if (active.recorder.state === 'recording') active.recorder.stop();
     for (const track of active.stream.getTracks()) track.stop();
@@ -26,7 +27,7 @@ export function createVoice({onState, onRecording, onError}) {
     const active = currentPlayback;
     currentPlayback = null;
     if (active) {
-      cancelAnimationFrame(active.frame);
+      active.stopMeter?.();
       active.audio.pause();
       active.source?.disconnect();
       active.analyser?.disconnect();
@@ -43,6 +44,38 @@ export function createVoice({onState, onRecording, onError}) {
     } catch { /* Audio element playback is still available. */ }
   }
 
+  function startMeter(analyser, isActive) {
+    if (!analyser || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const samples = new Float32Array(analyser.fftSize);
+    const spectrum = new Uint8Array(analyser.frequencyBinCount);
+    const bands = new Float32Array(21);
+    let frame, last = 0, level = 0;
+    function measure(now) {
+      if (!isActive()) return;
+      if (now - last > 29) {
+        last = now;
+        analyser.getFloatTimeDomainData(samples);
+        analyser.getByteFrequencyData(spectrum);
+        let squared = 0;
+        for (const sample of samples) squared += sample * sample;
+        const next = Math.min(1, Math.sqrt(squared / samples.length) * 4);
+        level += (next - level) * (next > level ? 0.45 : 0.16);
+        for (let index = 0; index < bands.length; index++) {
+          // A mirrored view of the vocal range keeps the display compact.
+          const bin = 2 + Math.abs(index - 10) * 2;
+          bands[index] = level * spectrum[bin] / 255;
+        }
+        onSignal(level, bands);
+      }
+      frame = requestAnimationFrame(measure);
+    }
+    frame = requestAnimationFrame(measure);
+    return () => {
+      cancelAnimationFrame(frame);
+      onSignal(0);
+    };
+  }
+
   async function play(blob) {
     stopPlayback();
     const url = URL.createObjectURL(blob);
@@ -57,33 +90,21 @@ export function createVoice({onState, onRecording, onError}) {
       active.analyser.connect(context.destination);
     }
 
-    const samples = new Float32Array(active.analyser?.fftSize || 0);
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let level = 0;
-    function measure() {
-      if (currentPlayback !== active || audio.paused) return;
-      active.analyser.getFloatTimeDomainData(samples);
-      const rms = Math.sqrt(samples.reduce((sum, sample) => sum + sample ** 2, 0) / samples.length);
-      const next = Math.min(1, rms * 5);
-      level += (next - level) * (next > level ? 0.45 : 0.15);
-      onState('speaking', level);
-      active.frame = requestAnimationFrame(measure);
-    }
     audio.addEventListener('playing', () => {
       if (currentPlayback !== active) return;
       onState('speaking');
-      if (active.analyser && !reducedMotion) {
-        cancelAnimationFrame(active.frame);
-        measure();
-      }
+      active.stopMeter?.();
+      active.stopMeter = startMeter(active.analyser, () => currentPlayback === active && !audio.paused);
     });
     audio.addEventListener('waiting', () => {
-      if (currentPlayback === active) onState('loading');
+      if (currentPlayback !== active) return;
+      active.stopMeter?.();
+      onState('loading');
     });
     audio.addEventListener('ended', () => {
       if (currentPlayback !== active) return;
       stopPlayback();
-      onState('idle');
+      onState('completed');
     }, {once: true});
     audio.addEventListener('error', () => {
       if (currentPlayback !== active) return;
@@ -143,6 +164,17 @@ export function createVoice({onState, onRecording, onError}) {
       recorder.start(250);
       active.timer = setTimeout(() => recorder.state === 'recording' && recorder.stop(), RECORD_SECONDS * 1000);
       onState('listening');
+      if (context?.state === 'running') {
+        const source = context.createMediaStreamSource(stream);
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 512;
+        source.connect(analyser);
+        const stop = startMeter(analyser, () => currentRecording === active);
+        active.stopMeter = () => {
+          stop?.();
+          source.disconnect();
+        };
+      }
     } catch {
       if (generation !== micGeneration) return;
       releaseRecording();
