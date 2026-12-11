@@ -2,6 +2,7 @@ import {demoData} from './demo.js';
 import {createVoice, encodeRecording} from './voice.js';
 import {makeCSV} from '../lib/csv.js';
 import {asksForMeeting, asksToCall, asksToReadEmail, internationalNumber} from '../lib/assistant-intents.js';
+import {describeAction, recallAction} from './action-context.js';
 
 export const channels = ['WhatsApp', 'Facebook', 'Instagram', 'Email', 'Phone', 'Website'];
 export const stages = ['New', 'Qualified', 'Quoted', 'Won', 'Lost'];
@@ -208,32 +209,41 @@ export function createController() {
     const question = text.trim();
     if (!question || (!fromCapture && (state.busy || ['permission', 'listening'].includes(state.voiceState)))) return false;
     if (fromCapture && state.voiceState === 'listening') voice.cancel();
+    const recalled = recallAction(question, state.chat, state);
     const recentAnswer = state.chat.at(-1);
     const emailFollowUp = recentAnswer?.mode === 'mail-briefing' &&
       /^(?:anything|any|what(?:'s| is)) (?:important|urgent)(?:[?.!]|$)/i.test(question);
-    const callFollowUp = Boolean(state.pendingCall && !state.pendingCall.to && internationalNumber(question) &&
+    const previousCall = state.pendingCall;
+    const callFollowUp = Boolean(previousCall && !previousCall.to.startsWith('+') && internationalNumber(question) &&
       /^(?:\+|(?:her|his|their|the) (?:phone )?number\b)/i.test(question));
     const routedQuestion = emailFollowUp ? 'Check my unread emails' : callFollowUp ? `Call ${question}` : question;
-    const privateInteraction = asksToReadEmail(routedQuestion) || asksToCall(routedQuestion) || asksForMeeting(routedQuestion);
+    const privateInteraction = Boolean(recalled) || asksToReadEmail(routedQuestion) || asksToCall(routedQuestion) || asksForMeeting(routedQuestion);
     if (privateInteraction) web = false;
     const current = epoch;
     const history = state.chat.filter(entry => !entry.web && !entry.error && !entry.privateInteraction).slice(-6)
       .map(entry => ({role: entry.me ? 'user' : 'assistant', text: entry.text.slice(0, 1500)}));
     playbackRequest++;
     voice.stopPlayback();
+    const pending = recalled ? {pendingCall: state.pendingCall, pendingMeeting: state.pendingMeeting}
+      : {pendingCall: null, pendingMeeting: null};
     change({chat: [...state.chat, {id: makeId(), me: true, text: question, web, privateInteraction}], busy: true,
-      notice: '', pendingCall: null, pendingMeeting: null});
+      notice: '', ...pending});
     setStatus(web ? 'executing' : 'thinking');
     try {
-      const response = state.demo ? {answer: demoAnswer(question)}
-        : await api(web ? 'web_search' : 'assistant', web ? {question} : {question: routedQuestion, history});
+      const response = recalled || (state.demo ? {answer: demoAnswer(question)}
+        : await api(web ? 'web_search' : 'assistant', web ? {question} : {question: routedQuestion, history}));
       if (epoch !== current) return false;
+      const callProposal = response.callProposal;
+      if (callProposal) {
+        pending.pendingCall = callFollowUp && !callProposal.purpose
+          ? {...callProposal, purpose: previousCall.purpose} : callProposal;
+      }
+      if (response.calendarProposal) pending.pendingMeeting = response.calendarProposal;
       change({
         chat: [...state.chat, {id: makeId(), text: response.answer, citations: response.citations,
-          web, privateInteraction, mode: response.mode}],
+          web, privateInteraction, mode: response.mode, actionRecord: response.actionRecord}],
         busy: false,
-        pendingCall: response.callProposal || null,
-        pendingMeeting: response.calendarProposal || null
+        ...pending
       });
       setStatus('completed');
       if (spoken && voicePage(state.page) && (state.demo || state.data.connections.voice)) {
@@ -241,7 +251,7 @@ export function createController() {
       }
     } catch (error) {
       if (epoch !== current) return false;
-      change({chat: [...state.chat, {id: makeId(), text: error.message, error: true, web}], busy: false});
+      change({chat: [...state.chat, {id: makeId(), text: error.message, error: true, web, privateInteraction}], busy: false});
       setStatus('idle');
     }
     return true;
@@ -331,20 +341,24 @@ export function createController() {
     return true;
   }
 
-  function confirmAction(action, pending, payload, receipt) {
-    return safely(async () => {
-      if (state.demo || state.busy || !state[pending]) return false;
-      const current = epoch;
-      change({busy: true, notice: ''});
-      try {
-        const result = await api(action, payload);
-        if (current !== epoch) return false;
-        change({[pending]: null, chat: [...state.chat, {id: makeId(), text: receipt(result), privateInteraction: true}]});
-        return true;
-      } finally {
-        if (current === epoch) change({busy: false});
-      }
-    });
+  async function confirmAction(kind, action, pending, payload) {
+    if (state.demo || state.busy || !state[pending]) return false;
+    const current = epoch;
+    change({busy: true, notice: ''});
+    try {
+      const result = await api(action, payload);
+      if (current !== epoch) return false;
+      const actionRecord = {...result, kind};
+      change({[pending]: null, chat: [...state.chat, {id: makeId(), text: describeAction(actionRecord), privateInteraction: true, actionRecord}]});
+      return true;
+    } catch (error) {
+      if (current !== epoch) return false;
+      const actionRecord = {kind, error: error.message};
+      change({chat: [...state.chat, {id: makeId(), text: describeAction(actionRecord), error: true, privateInteraction: true, actionRecord}]});
+      return false;
+    } finally {
+      if (current === epoch) change({busy: false});
+    }
   }
 
   return {
@@ -435,16 +449,14 @@ export function createController() {
       change({pendingCall: null});
     },
     placeCall({to, purpose, consent}) {
-      return confirmAction('plivo_call', 'pendingCall', {to, purpose, consent},
-        res => `Call initiated to ${res.to}. I don’t have a delivery result yet.`);
+      return confirmAction('call', 'plivo_call', 'pendingCall', {to, purpose, consent});
     },
     cancelMeeting() {
       change({pendingMeeting: null});
     },
     createMeeting(details) {
-      return confirmAction('calendar_create', 'pendingMeeting',
-        {...details, requestId: state.pendingMeeting?.requestId, approved: true},
-        res => `Added “${res.title}” on ${res.date} at ${res.time} (${res.timeZone}).${res.guestInvited ? ' The guest was invited.' : ''}`);
+      return confirmAction('meeting', 'calendar_create', 'pendingMeeting',
+        {...details, requestId: state.pendingMeeting?.requestId, approved: true});
     },
     async followup(action, payload = {}) {
       if (state.demo) throw new Error('Sign in to manage follow-ups.');

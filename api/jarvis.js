@@ -2,7 +2,7 @@ import {clean, uuid, credentials, signatureOK, safeContext, summarize, CHANNELS,
 import {ads, calendar, gmail, b4uConversations, b4uMessages, b4uSend} from '../lib/providers.js';
 import {composioStatus, composioConnect, composioExecute} from '../lib/composio.js';
 import {plivoDial} from '../lib/plivo.js';
-import {asksForMeeting, asksToCall, asksToReadEmail, internationalNumber} from '../lib/assistant-intents.js';
+import {asksForMeeting, asksToCall, asksToReadEmail, callDetails} from '../lib/assistant-intents.js';
 import {createCalendarEvent, meetingDraft} from '../lib/calendar-event.js';
 import {mailBriefing} from '../lib/mail-briefing.js';
 import {createStore} from '../lib/store.js';
@@ -138,13 +138,14 @@ export function createHandler(store = createStore(), followups, skills) {
           if (role !== 'owner') return res.json({answer: 'An owner of this workspace must approve outbound calls.'});
           if (!enabled('calls')) return res.json({answer: 'Outbound calls are disabled for this workspace.'});
           if (!callsConfigured) return res.json({answer: 'Plivo isn’t configured for this workspace. Add its Auth ID, Auth Token and caller number to the workspace configuration.'});
-          const phone = internationalNumber(question);
-          const to = phone ? phone[0].replace(/[^+\d]/g, '') : '';
-          const purpose = phone ? question.slice(phone.index + phone[0].length)
-            .replace(/^[\s,.;:-]*(?:(?:and\s+)?(?:say|tell (?:them|her|him)|to)\s+)?/i, '').trim().slice(0, 400) : '';
-          return res.json({answer: to ? 'Review the number, message, and recipient consent before calling.'
-            : 'What’s their phone number, including the country code, and what should I say?',
-          mode: 'call-proposal', callProposal: {to, purpose}});
+          const callProposal = callDetails(question);
+          const needsNumber = !callProposal.to.startsWith('+');
+          const missing = [
+            needsNumber && (callProposal.to ? 'Add the country code to the phone number.' : 'Enter their phone number, including the country code.'),
+            !callProposal.purpose && 'What should I say on the call?'
+          ].filter(Boolean);
+          return res.json({answer: missing.join(' ') || 'Review the number, message, and recipient consent before calling.',
+            mode: 'call-proposal', callProposal});
         }
         if (!customer && asksForMeeting(question)) {
           if (role !== 'owner') return res.json({answer: 'An owner of this workspace must approve new calendar meetings.'});
@@ -286,7 +287,7 @@ export function createHandler(store = createStore(), followups, skills) {
         const answerUrl = `${proto}://${host}/api/plivo?workspace_id=${id}&purpose=${encodeURIComponent(purpose)}`;
         try {
           const result = await plivoDial(c, {to, answerUrl});
-          return res.json({ok: true, to, purpose, callUuid: result.callUuid});
+          return res.json({ok: true, to, purpose, requestId: result.requestId, callUuid: result.callUuid});
         } catch (error) {
           if (error.status === 401 || error.status === 403) return fail(res, 502, 'Plivo rejected the credentials or calling permissions. Check the Auth ID, Auth Token and destination permissions.');
           if (error.status === 400 || error.status === 422) return fail(res, 502, 'Plivo rejected the call details. Check the caller ID on the Plivo account and the destination number.');

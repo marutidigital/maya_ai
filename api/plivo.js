@@ -1,4 +1,5 @@
 import {clean} from '../lib/core.js';
+import {parse as parseForm} from 'node:querystring';
 import {db, configured, serviceConfigured} from '../lib/providers.js';
 import {answer, hasAiProvider} from '../lib/maya.js';
 import {findPlivoTenant, plivoGather, plivoSignatureOK, plivoXml, escapeXml} from '../lib/plivo.js';
@@ -9,7 +10,7 @@ function parseBody(rawBody) {
   if (typeof rawBody === 'string') {
     const trimmed = rawBody.trim();
     if (trimmed.startsWith('{')) return JSON.parse(trimmed);
-    return Object.fromEntries(new URLSearchParams(trimmed));
+    return parseForm(rawBody);
   }
   return {};
 }
@@ -17,7 +18,10 @@ function parseBody(rawBody) {
 export function createPlivoHandler() {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store');
-    if (req.method !== 'POST') return res.status(405).type?.('text/plain')?.send?.('POST required') ?? res.status(405).end('POST required');
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return res.status(405).end('POST required');
+    }
     if (!configured() || !serviceConfigured()) {
       return res.status(503).end('Plivo webhook not configured.');
     }
@@ -81,7 +85,7 @@ export function createPlivoHandler() {
       }
 
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-      return res.status(200).send(plivoGather({actionUrl, prompt}));
+      return res.status(200).send(plivoGather({actionUrl, prompt, speakFirst: Boolean(!speech && purpose)}));
     } catch (error) {
       console.error('Plivo webhook failed');
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');

@@ -200,6 +200,9 @@ test('call chat asks for missing details and the owner must confirm recipient co
   assert.deepEqual((await call('assistant', {question})).body.callProposal, {to: '', purpose: ''});
   const proposal = (await call('assistant', {question: 'Call +1 (416) 555-0101 and say please call back'})).body.callProposal;
   assert.deepEqual(proposal, {to: '+14165550101', purpose: 'please call back'});
+  const local = (await call('assistant', {question: 'Can you call Sample Guest 4165550101 and ask for a meeting tomorrow 5:00 PM?'})).body;
+  assert.match(local.answer, /Add the country code/);
+  assert.deepEqual(local.callProposal, {to: '4165550101', purpose: 'Would you be available for a meeting tomorrow 5:00 PM?'});
   assert.equal((await call('plivo_call', proposal)).status, 400);
   assert.equal((await call('plivo_call', {...proposal, consent: true}, 'viewer-a')).status, 403);
   assert.equal(seen.length, 0);

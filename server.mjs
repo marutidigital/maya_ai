@@ -3,6 +3,7 @@ import {access, readFile} from 'node:fs/promises';
 import {resolve, extname, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import handler from './api/jarvis.js';
+import plivoHandler from './api/plivo.js';
 import {MAX_AUDIO_JSON_BYTES} from './lib/maya.js';
 import deployment from './vercel.json' with {type: 'json'};
 
@@ -29,12 +30,13 @@ const server = http.createServer(async (req, res) => {
   for (const {key, value} of securityHeaders) res.setHeader(key, value);
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
-    if (path === '/api/jarvis') {
+    if (path === '/api/jarvis' || path === '/api/plivo') {
       const chunks = [];
       let size = 0;
+      const limit = path === '/api/plivo' ? 16 * 1024 : MAX_AUDIO_JSON_BYTES + 4096;
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > MAX_AUDIO_JSON_BYTES + 4096) {
+        if (size > limit) {
           res.writeHead(413, {'Content-Type': 'application/json'});
           return res.end(JSON.stringify({error: 'Request is too large.'}));
         }
@@ -47,7 +49,7 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify(body));
       };
       res.send = body => res.end(body);
-      return await handler(req, res);
+      return await (path === '/api/plivo' ? plivoHandler : handler)(req, res);
     }
     const target = resolve(root, '.' + (path === '/' ? '/index.html' : path));
     if (!target.startsWith(root + sep)) {

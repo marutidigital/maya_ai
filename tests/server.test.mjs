@@ -10,7 +10,7 @@ test('standalone production server serves MAYA and its API outside the project d
   const child = spawn(process.execPath, [executable], {
     cwd: tmpdir(), stdio: ['ignore', 'pipe', 'inherit'],
     env: {...process.env, PORT: '0', NODE_ENV: 'production', MAYA_LISTEN_HOST: '127.0.0.1',
-      DATABASE_URL: '', DB_USER: '', DB_NAME: '', DB_PASSWORD: ''}
+      DATABASE_URL: '', DB_USER: '', DB_NAME: '', DB_PASSWORD: '', SUPABASE_URL: '', SUPABASE_PUBLISHABLE_KEY: ''}
   });
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null) {
@@ -33,6 +33,9 @@ test('standalone production server serves MAYA and its API outside the project d
   });
   assert.deepEqual(await api.json(), {ok: true, liveConfigured: false});
   assert.equal(api.headers.get('cache-control'), 'no-store');
+  const callback = await fetch(origin + '/api/plivo', {method: 'POST', body: ''});
+  assert.equal(callback.status, 503);
+  assert.equal(await callback.text(), 'Plivo webhook not configured.');
   assert.equal((await fetch(origin + '/.env.example')).status, 404);
   assert.equal((await fetch(origin + '/database/schema.sql')).status, 404);
 });
