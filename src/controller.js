@@ -55,15 +55,15 @@ async function request(action, payload, token) {
 
 export function createController() {
   let state = {
-    data: demoData(), demo: true, page: 'home', section: 'overview', chat: [],
+    data: demoData(), demo: true, restoring: false, page: 'home', section: 'overview', chat: [],
     voiceState: 'idle', busy: false, useWeb: false, notice: '', providerResult: null,
     filter: 'All', dialog: null, choices: [], loginBusy: false, loginError: '',
     pendingCall: null, pendingEmailDelete: null
   };
-  let token = '', epoch = 0, loginAttempt = 0, refreshAttempt = 0, playbackRequest = 0;
+  let token = '', refreshToken = '', epoch = 0, loginAttempt = 0, refreshAttempt = 0, playbackRequest = 0;
   let completionTimer, audioCache;
   const SESSION_KEY = 'maya_session';
-  const saveSession = (tok, wid) => { try { localStorage?.setItem(SESSION_KEY, JSON.stringify({token: tok, workspaceId: wid})); } catch {} };
+  const saveSession = (tok, rt, wid) => { try { localStorage?.setItem(SESSION_KEY, JSON.stringify({token: tok, refreshToken: rt, workspaceId: wid})); } catch {} };
   const clearSession = () => { try { localStorage?.removeItem(SESSION_KEY); } catch {} };
   const listeners = new Set();
   const signalListeners = new Set();
@@ -92,7 +92,21 @@ export function createController() {
     onRecording: blob => void safely(() => askRecording(blob))
   });
 
-  const api = (action, payload = {}) => request(action, {workspace_id: state.data.workspace.id, ...payload}, token);
+  async function api(action, payload = {}) {
+    const wid = state.data?.workspace?.id;
+    try {
+      return await request(action, {workspace_id: wid, ...payload}, token);
+    } catch (error) {
+      if (refreshToken && action !== 'login' && action !== 'refresh_session' && /expired|invalid|Sign in/i.test(error.message)) {
+        const renewed = await request('refresh_session', {refresh_token: refreshToken}, '');
+        token = renewed.access_token;
+        refreshToken = renewed.refresh_token || refreshToken;
+        if (wid) saveSession(token, refreshToken, wid);
+        return await request(action, {workspace_id: wid, ...payload}, token);
+      }
+      throw error;
+    }
+  }
   const customer = () => !state.demo && state.data.role === 'customer';
   const voicePage = page => page === 'home' || page === 'assistant';
 
@@ -262,7 +276,8 @@ export function createController() {
     loginAttempt++;
     clearConversation();
     token = '';
-    change({data: demoData(), demo: true, page: 'home', section: 'overview', dialog: null,
+    refreshToken = '';
+    change({data: demoData(), demo: true, restoring: false, page: 'home', section: 'overview', dialog: null,
       choices: [], loginBusy: false, loginError: '', filter: 'All', providerResult: null,
       pendingCall: null, pendingEmailDelete: null});
   }
@@ -270,9 +285,9 @@ export function createController() {
   async function pickWorkspace(workspace, attempt) {
     const snapshot = await api('snapshot', {workspace_id: workspace.id});
     if (loginAttempt !== attempt) return;
-    saveSession(token, workspace.id);
+    saveSession(token, refreshToken, workspace.id);
     clearConversation();
-    change({data: snapshot, demo: false, page: snapshot.role === 'customer' ? 'assistant' : 'home',
+    change({data: snapshot, demo: false, restoring: false, page: snapshot.role === 'customer' ? 'assistant' : 'home',
       dialog: null, choices: [], loginBusy: false, loginError: '', filter: 'All', providerResult: null});
   }
 
@@ -281,13 +296,33 @@ export function createController() {
     const saved = raw ? JSON.parse(raw) : null;
     if (saved?.token && saved?.workspaceId) {
       token = saved.token;
+      refreshToken = saved.refreshToken || '';
+      state = {...state, restoring: true};
       const attempt = ++loginAttempt;
-      void request('snapshot', {workspace_id: saved.workspaceId}, token).then(snapshot => {
-        if (loginAttempt !== attempt) return;
-        change({data: snapshot, demo: false, page: snapshot.role === 'customer' ? 'assistant' : 'home'});
-      }).catch(() => {
-        if (loginAttempt === attempt) { token = ''; clearSession(); }
-      });
+      void (async () => {
+        try {
+          let snapshot;
+          try {
+            snapshot = await request('snapshot', {workspace_id: saved.workspaceId}, token);
+          } catch {
+            if (!refreshToken) throw new Error('expired');
+            const renewed = await request('refresh_session', {refresh_token: refreshToken}, '');
+            token = renewed.access_token;
+            refreshToken = renewed.refresh_token || refreshToken;
+            saveSession(token, refreshToken, saved.workspaceId);
+            snapshot = await request('snapshot', {workspace_id: saved.workspaceId}, token);
+          }
+          if (loginAttempt !== attempt) return;
+          change({data: snapshot, demo: false, restoring: false, page: snapshot.role === 'customer' ? 'assistant' : 'home'});
+        } catch {
+          if (loginAttempt === attempt) {
+            token = '';
+            refreshToken = '';
+            clearSession();
+            change({restoring: false, demo: true});
+          }
+        }
+      })();
     }
   } catch { clearSession(); }
 
@@ -310,6 +345,7 @@ export function createController() {
         return;
       }
       token = session.access_token;
+      refreshToken = session.refresh_token || '';
       const rows = await api('workspaces');
       if (attempt !== loginAttempt) return;
       if (!rows.length) throw new Error('No workspace assigned. Ask your administrator.');

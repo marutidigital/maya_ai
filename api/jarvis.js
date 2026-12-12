@@ -80,7 +80,22 @@ export function createHandler(store = createStore(), followups, skills) {
         const session = await store.auth.login(email, body.password);
         if (session.status === 'limited') return fail(res, 429, 'Too many sign-in attempts. Wait a minute and try again.');
         if (session.status !== 'ok') return fail(res, 401, 'Email or password is incorrect.');
-        return res.json({access_token: session.access_token, expires_in: session.expires_in});
+        return res.json({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token || '',
+          expires_in: session.expires_in
+        });
+      }
+      if (action === 'refresh_session') {
+        const rt = typeof body.refresh_token === 'string' ? body.refresh_token.trim() : '';
+        if (!rt || rt.length > 512) return fail(res, 400, 'Refresh token required');
+        const session = await store.auth.refresh?.(rt);
+        if (!session || session.status !== 'ok') return fail(res, 401, 'Session expired');
+        return res.json({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token || rt,
+          expires_in: session.expires_in
+        });
       }
       const token = (req.headers.authorization || '').match(/^Bearer (\S+)$/)?.[1];
       if (!token) return fail(res, 401, 'Sign in required');

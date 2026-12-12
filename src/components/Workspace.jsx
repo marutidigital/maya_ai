@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {
   ArrowDownToLine, ArrowRight, ArrowUp, AudioLines, BriefcaseBusiness, CalendarClock, CalendarDays, ChartNoAxesColumnIncreasing,
   CheckCheck, ClipboardList, Globe2, Inbox as InboxIcon, LayoutGrid, Mail, MessageSquare,
@@ -626,6 +626,14 @@ const integrations = [
   ['bridge', 'B4U.Chat inbound bridge', MessageSquare]
 ];
 
+const brandMeta = {
+  metaads: {bg: '#1877f2', border: '#1565d8', label: 'Meta Ads / Facebook', icon: 'f'},
+  gmail: {bg: '#ea4335', border: '#d33426', label: 'Gmail', icon: 'M'},
+  googlecalendar: {bg: '#2563eb', border: '#1d4ed8', label: 'Google Calendar', icon: '31'},
+  googlesheets: {bg: '#0f9d58', border: '#0c8047', label: 'Google Sheets', icon: '⊞'},
+  whatsapp: {bg: '#25d366', border: '#1fb858', label: 'WhatsApp', icon: 'WA'}
+};
+
 export function Profile({state, controller}) {
   const {data, demo, providerResult} = state;
   const customer = data.role === 'customer';
@@ -641,6 +649,12 @@ export function Profile({state, controller}) {
     }
   }
 
+  useEffect(() => {
+    if (!customer && !demo && data.connections.composio) {
+      void refreshComposio();
+    }
+  }, [data.workspace.id, data.connections.composio]);
+
   async function connectAccount(authConfigId) {
     setCompState(prev => ({...prev, loading: true, error: ''}));
     try {
@@ -648,8 +662,7 @@ export function Profile({state, controller}) {
         auth_config_id: authConfigId,
         callback_url: window.location.origin
       });
-      if (res.redirectUrl) window.open(res.redirectUrl, '_blank', 'noopener,noreferrer');
-      setCompState(prev => ({...prev, loading: false}));
+      if (res.redirectUrl) window.location.assign(res.redirectUrl);
     } catch (err) {
       setCompState(prev => ({...prev, loading: false, error: err.message}));
     }
@@ -658,32 +671,36 @@ export function Profile({state, controller}) {
   return <div className="workspace-page">
     <PageTitle icon={UserRound} title="Profile" />
     <section className="panel profile-card">
-      <div className="panel-heading"><h2>{data.workspace.name}</h2><span className="tag">{demo ? 'Demo workspace' : data.role}</span></div>
+      <div className="panel-heading"><h2>{data.workspace.name}</h2><span className="tag">{data.role}</span></div>
       <dl><div><dt>Assistant</dt><dd>{data.workspace.assistant_name || 'MAYA'}</dd></div>
         <div><dt>Time zone</dt><dd>{data.workspace.timezone}</dd></div>
       </dl>
-      {demo ? <button className="button primary" onClick={controller.openSignIn}>Connect live workspace</button>
-        : <button className="button secondary" onClick={controller.signOut}>Sign out</button>}
+      <button className="button secondary" onClick={controller.signOut}>Sign out</button>
     </section>
-    {!customer && !demo && data.connections.composio ? <section className="panel">
+    {!customer && data.connections.composio ? <section className="panel">
       <div className="panel-heading">
-        <h2>Connected Accounts (Composio)</h2>
+        <h2>Connected Accounts</h2>
         <button className="button secondary" disabled={compState.loading} onClick={() => void refreshComposio()}>
-          {compState.loading ? 'Checking…' : 'Check connections'}
+          {compState.loading ? 'Refreshing…' : 'Refresh'}
         </button>
       </div>
       {compState.error ? <p className="notice" role="status">{compState.error}</p> : null}
-      {compState.configs.length ? <ul className="record-list">
+      {compState.configs.length ? <div className="brand-connect-grid">
         {compState.configs.map(cfg => {
           const active = compState.connected.find(a => a.authConfigId === cfg.id || a.toolkit === cfg.toolkit);
-          return <li key={cfg.id}>
-            <span className="integration-name"><BrandBadge kind={cfg.toolkit} /> {cfg.name}</span>
-            <span className="tag">{active ? active.status : 'Not connected'}</span>
-            {data.role === 'owner' ? <button className="button secondary" disabled={compState.loading}
-              onClick={() => void connectAccount(cfg.id)}>{active ? 'Reconnect' : 'Connect'}</button> : null}
-          </li>;
+          const meta = brandMeta[String(cfg.toolkit || '').toLowerCase()] || {bg: '#673de6', border: '#5025d1', label: cfg.name, icon: '⚡'};
+          return <button key={cfg.id} type="button" className="brand-connect-btn"
+            style={{background: meta.bg, borderColor: meta.border}}
+            disabled={compState.loading || data.role !== 'owner'}
+            onClick={() => void connectAccount(cfg.id)}>
+            <span className="brand-connect-icon" aria-hidden="true">{meta.icon}</span>
+            <span className="brand-connect-text">
+              <strong>{active?.status === 'ACTIVE' ? `Connected: ${meta.label}` : `Connect ${meta.label}`}</strong>
+              <small>{active?.status === 'ACTIVE' ? 'Active · Click to reconnect' : 'Tap to authorize via OAuth'}</small>
+            </span>
+          </button>;
         })}
-      </ul> : <p className="empty">Click "Check connections" to load your Composio Auth Configs (add Google / Meta in app.composio.dev first).</p>}
+      </div> : <p className="empty">Loading connected accounts…</p>}
     </section> : null}
     {!customer ? <section className="panel">
       <div className="panel-heading"><h2>Integrations</h2><Plug size={17} aria-hidden="true" /></div>

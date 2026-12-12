@@ -2,19 +2,25 @@ import {useEffect, useRef, useSyncExternalStore} from 'react';
 import {createRoot} from 'react-dom/client';
 import {domAnimation, LazyMotion, MotionConfig} from 'motion/react';
 import {
-  AudioLines, BriefcaseBusiness, ChevronRight, House, Inbox as InboxIcon, LogIn, LogOut, RefreshCw, Sparkles, UserRound, X
+  AudioLines, BriefcaseBusiness, CalendarClock, ChevronRight, House, Inbox as InboxIcon, LogIn, LogOut, RefreshCw, Sparkles, UserRound, X
 } from 'lucide-react';
 import '@fontsource-variable/manrope/wght.css';
 import './style.css';
 import {Assistant} from './components/Assistant.jsx';
+import {Followups} from './components/Followups.jsx';
 import {Business, HomeDashboard, Inbox, Profile} from './components/Workspace.jsx';
 import {createController} from './controller.js';
 
 const controller = createController();
 const navigation = [
-  ['home', 'Home', House], ['inbox', 'Inbox', InboxIcon], ['assistant', 'MAYA', AudioLines],
-  ['business', 'Business', BriefcaseBusiness], ['profile', 'Profile', UserRound]
+  ['home', 'Home', House],
+  ['inbox', 'Inbox', InboxIcon],
+  ['assistant', 'MAYA', AudioLines],
+  ['followups', 'Follow-ups', CalendarClock],
+  ['business', 'Business', BriefcaseBusiness],
+  ['profile', 'Profile', UserRound]
 ];
+const mobileNavigation = navigation.filter(([key]) => key !== 'business');
 
 function Brand() {
   return <div className="brand" aria-label="B4U MAYA">
@@ -25,9 +31,10 @@ function Brand() {
 
 function Navigation({state, compact = false}) {
   const customer = !state.demo && state.data.role === 'customer';
+  const items = compact ? mobileNavigation : navigation;
   return (
     <nav className={compact ? 'bottom-nav' : 'side-nav'} aria-label={compact ? 'Mobile navigation' : 'Workspace navigation'}>
-      {navigation.filter(([key]) => !customer || ['assistant', 'profile'].includes(key))
+      {items.filter(([key]) => !customer || ['assistant', 'profile'].includes(key))
         .map(([key, label, Icon]) => <button key={key} aria-current={state.page === key ? 'page' : undefined}
           type="button" onClick={() => controller.navigate(key)}>
           <Icon size={20} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span>
@@ -45,7 +52,7 @@ function Shell({state, children}) {
         <Brand />
         <div className="workspace-id">
           <span className="workspace-avatar" aria-hidden="true">{workspace.name.trim().slice(0, 1)}</span>
-          <div><strong>{workspace.name}</strong><small>{state.demo ? 'Sample workspace' : 'Workspace'}</small></div>
+          <div><strong>{workspace.name}</strong><small>{state.data.role || 'Workspace'}</small></div>
         </div>
         <Navigation state={state} />
       </aside>
@@ -56,7 +63,7 @@ function Shell({state, children}) {
             <span>{navigation.find(([key]) => key === state.page)?.[1]}</span></div>
           <div className="topbar-actions">
             <span className="mode-badge"><i aria-hidden="true" />{
-              state.demo ? 'DEMO MODE' : state.data.role === 'customer' ? 'CUSTOMER ASSISTANT' : 'LIVE WORKSPACE'
+              state.data.role === 'customer' ? 'CUSTOMER ASSISTANT' : 'LIVE WORKSPACE'
             }</span>
             {!state.demo ? <button className="icon-button refresh-button" type="button" aria-label="Refresh workspace"
               title="Refresh workspace" onClick={controller.refresh}><RefreshCw size={17} /></button> : null}
@@ -106,6 +113,46 @@ function SessionDialog({state}) {
   </dialog>);
 }
 
+function LoginGate({state}) {
+  function submit(event) {
+    event.preventDefault();
+    void controller.signIn(Object.fromEntries(new FormData(event.currentTarget)));
+  }
+  const select = state.dialog === 'workspace';
+  return (
+    <div className="login-gate">
+      <div className="panel login-gate-card">
+        <Brand />
+        <h1>{state.restoring ? 'Connecting workspace…' : select ? 'Select workspace' : 'Sign in to MAYA'}</h1>
+        <p className="home-subtitle">
+          {state.restoring
+            ? 'Restoring your active session.'
+            : 'Sign in once — your workspace stays connected across refreshes.'}
+        </p>
+        {state.restoring ? null : select ? (
+          <div className="workspace-choices">
+            {state.choices.map(row => (
+              <button type="button" className="button primary" key={row.workspaces.id}
+                disabled={state.loginBusy} onClick={() => controller.selectWorkspace(row.workspaces)}>
+                {row.workspaces.name} · {row.role}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <form id="loginForm" className="login-form" onSubmit={submit}>
+            <label>Email<input name="email" type="email" required autoComplete="username" placeholder="you@company.com" /></label>
+            <label>Password<input name="password" type="password" required autoComplete="current-password" placeholder="••••••••" /></label>
+            <button className="button primary" disabled={state.loginBusy}>
+              {state.loginBusy ? 'Signing in…' : 'Sign in to Workspace'}
+            </button>
+          </form>
+        )}
+        {state.loginError ? <p role="alert" className="login-error">{state.loginError}</p> : null}
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   useEffect(() => {
@@ -117,12 +164,22 @@ function App() {
       document.removeEventListener('visibilitychange', onHide);
     };
   }, []);
+  if (state.restoring || state.demo) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <LazyMotion features={domAnimation} strict>
+          <LoginGate state={state} />
+        </LazyMotion>
+      </MotionConfig>
+    );
+  }
   return (
     <MotionConfig reducedMotion="user">
       <LazyMotion features={domAnimation} strict>
         <Shell state={state}>
           {state.page === 'home' ? <HomeDashboard controller={controller} state={state} /> : null}
           {state.page === 'assistant' ? <Assistant controller={controller} state={state} /> : null}
+          {state.page === 'followups' ? <div className="workspace-page"><Followups controller={controller} state={state} /></div> : null}
           {state.page === 'business' ? <Business controller={controller} state={state} /> : null}
           {state.page === 'inbox' ? <Inbox controller={controller} state={state} /> : null}
           {state.page === 'profile' ? <Profile controller={controller} state={state} /> : null}

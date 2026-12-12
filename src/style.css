@@ -697,3 +697,49 @@ input, select, textarea { background: #ffffff; color: #1d1e20; border: 1px solid
 .call-fields { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .call-fields input { padding: 7px 10px; border-radius: 10px; border: 1px solid #d1d5db; font-size: 13px; background: #ffffff; color: #1d1e20; }
 .consent-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin-top: 6px; color: #374151; }
+
+/* Login Gate (No Demo Mode) */
+.login-gate {
+  min-height: 100dvh; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(circle at top, #ebe6ff 0%, #f4f5ff 55%);
+}
+.login-gate-card {
+  width: 100%; max-width: 420px; padding: 28px; display: flex; flex-direction: column; gap: 14px;
+}
+.login-gate-card h1 { margin: 4px 0 0; font-size: 24px; font-weight: 800; color: #1d1e20; }
+
+/* Large Brand Connect Buttons (Facebook-style tactile button with left icon divider) */
+.brand-connect-grid {
+  display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 8px;
+}
+@media (min-width: 680px) { .brand-connect-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.brand-connect-btn {
+  display: flex; align-items: center; min-height: 58px; padding: 0; border-radius: 12px;
+  border: 1px solid transparent; color: #ffffff; text-align: left; overflow: hidden;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, .14), inset 0 1px 0 rgba(255, 255, 255, .25);
+  transition: transform .12s ease, filter .15s ease;
+}
+.brand-connect-btn:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(-1px); }
+.brand-connect-btn:active:not(:disabled) { transform: translateY(0); }
+.brand-connect-icon {
+  display: grid; place-items: center; width: 58px; height: 58px; flex: none;
+  font-size: 22px; font-weight: 900; border-right: 1px solid rgba(0, 0, 0, .18);
+  background: rgba(0, 0, 0, .08);
+}
+.brand-connect-text {
+  display: flex; flex-direction: column; padding: 8px 14px; min-width: 0;
+}
+.brand-connect-text strong { font-size: 15px; font-weight: 800; line-height: 1.2; color: #ffffff; }
+.brand-connect-text small { font-size: 11px; opacity: .88; color: #ffffff; margin-top: 2px; }
+
+/* Mobile-App Footer Navigation */
+@media (max-width: 959px) {
+  .bottom-nav {
+    display: flex !important;
+    height: calc(68px + env(safe-area-inset-bottom, 0px));
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -4px 20px rgba(29, 30, 32, .08);
+  }
+  .bottom-nav button { font-size: 10px; gap: 4px; padding: 6px 4px; }
+  .home-dashboard, .workspace-page { padding: 14px 12px 92px; }
+}
