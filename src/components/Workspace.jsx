@@ -11,7 +11,8 @@ import {Skills} from './Skills.jsx';
 const tabs = [
   ['overview', 'Overview', LayoutGrid], ['leads', 'Leads', UsersRound],
   ['tasks', 'Tasks', ClipboardList], ['followups', 'Follow-ups', CalendarClock], ['ads', 'Ads', ChartNoAxesColumnIncreasing],
-  ['skills', 'Skills', Layers3]
+  ['data', 'Memory & CSV', Layers3],
+  ['skills', 'Skills', Sparkles]
 ];
 const sampleAds = [
   {campaign_name: 'Canada → India flights', spend: '64.50', impressions: '8450', clicks: '201'},
@@ -168,6 +169,19 @@ export function HomeDashboard({state, controller}) {
             )}
             {state.busy ? <p className="empty">Thinking…</p> : null}
           </div>
+          {state.pendingEmailDelete ? (
+            <div className="approval-item call-proposal">
+              <div className="grow">
+                <strong>Confirm Move Email to Trash</strong>
+                <p>{state.pendingEmailDelete.subject} ({state.pendingEmailDelete.from})</p>
+              </div>
+              <div className="panel-actions">
+                <button type="button" className="button primary" disabled={state.busy}
+                  onClick={() => void controller.confirmEmailDelete(state.pendingEmailDelete.messageId)}>Delete Email</button>
+                <button type="button" className="button secondary" onClick={controller.cancelEmailDelete}>Cancel</button>
+              </div>
+            </div>
+          ) : null}
           {state.pendingCall ? (
             <div className="approval-item call-proposal">
               <div className="grow">
@@ -326,8 +340,147 @@ function Ads({state, controller}) {
   );
 }
 
+function MemoryAndCsv({state, controller}) {
+  const [memories, setMemories] = useState([]);
+  const [csvRows, setCsvRows] = useState([]);
+  const [memInput, setMemInput] = useState('');
+  const [csvText, setCsvText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  async function loadAll() {
+    if (state.demo) return;
+    setBusy(true);
+    setMsg('');
+    try {
+      const [m, c] = await Promise.all([
+        controller.workspaceTool('memory_list'),
+        controller.workspaceTool('csv_list')
+      ]);
+      setMemories(m.memories || []);
+      setCsvRows(c.rows || []);
+    } catch (err) {
+      setMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addMemory(e) {
+    e.preventDefault();
+    if (!memInput.trim() || state.demo) return;
+    setBusy(true);
+    setMsg('');
+    try {
+      await controller.workspaceTool('memory_add', {content: memInput.trim()});
+      setMemInput('');
+      await loadAll();
+    } catch (err) {
+      setMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeMemory(id) {
+    setBusy(true);
+    try {
+      await controller.workspaceTool('memory_delete', {id});
+      await loadAll();
+    } finally { setBusy(false); }
+  }
+
+  async function uploadCsv(e) {
+    e.preventDefault();
+    if (!csvText.trim() || state.demo) return;
+    setBusy(true);
+    setMsg('');
+    try {
+      const res = await controller.workspaceTool('csv_upload', {csv: csvText.trim(), dataset_name: 'client_data'});
+      setCsvText('');
+      setMsg(`Uploaded ${res.count} CSV rows.`);
+      await loadAll();
+    } catch (err) {
+      setMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCsvText(await file.text());
+  }
+
+  async function removeCsvRow(id) {
+    setBusy(true);
+    try {
+      await controller.workspaceTool('csv_row_delete', {id});
+      await loadAll();
+    } finally { setBusy(false); }
+  }
+
+  async function clearCsv() {
+    setBusy(true);
+    try {
+      await controller.workspaceTool('csv_clear');
+      await loadAll();
+    } finally { setBusy(false); }
+  }
+
+  const headers = csvRows[0]?.row_data ? Object.keys(csvRows[0].row_data) : [];
+
+  return (
+    <div className="workspace-page">
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Custom Memory (Persistent)</h2>
+          {!state.demo ? <button className="button secondary" disabled={busy} onClick={() => void loadAll()}>
+            {busy ? 'Loading…' : 'Sync Memory & CSV'}
+          </button> : null}
+        </div>
+        {msg ? <p className="notice" role="status">{msg}</p> : null}
+        {!state.demo ? <form className="inline-form" onSubmit={addMemory}>
+          <input type="text" value={memInput} onChange={e => setMemInput(e.target.value)}
+            placeholder="Add a rule, task, or fact for MAYA to always remember…" aria-label="Custom memory" />
+          <button className="button primary" type="submit" disabled={busy || !memInput.trim()}>Save Memory</button>
+        </form> : <p className="empty">Sign in to save persistent custom memory.</p>}
+        {memories.length ? <ul className="record-list" style={{marginTop: '0.75rem'}}>
+          {memories.map(m => <li key={m.id}>
+            <span className="grow">{m.content}</span>
+            <button className="button secondary" disabled={busy} onClick={() => void removeMemory(m.id)}>Remove</button>
+          </li>)}
+        </ul> : <p className="empty">No custom memory items loaded yet.</p>}
+      </section>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Client CSV Data</h2>
+          {csvRows.length ? <button className="button secondary" disabled={busy} onClick={() => void clearCsv()}>Clear all CSV rows</button> : null}
+        </div>
+        {!state.demo ? <form className="field-form" onSubmit={uploadCsv}>
+          <label>Upload .csv file <input type="file" accept=".csv,text/csv" onChange={e => void handleFile(e)} /></label>
+          <textarea rows={4} value={csvText} onChange={e => setCsvText(e.target.value)}
+            placeholder="Or paste CSV here (header row + data rows)…" aria-label="CSV content" />
+          <button className="button primary" type="submit" disabled={busy || !csvText.trim()}>Upload CSV Rows</button>
+        </form> : <p className="empty">Sign in to upload client CSV data.</p>}
+        {csvRows.length ? <div className="table-wrap" style={{marginTop: '0.75rem'}}>
+          <table>
+            <thead><tr>{headers.map(h => <th key={h}>{h}</th>)}<th>Action</th></tr></thead>
+            <tbody>{csvRows.map(r => <tr key={r.id}>
+              {headers.map(h => <td key={h}>{r.row_data?.[h] ?? ''}</td>)}
+              <td><button className="button secondary" disabled={busy} onClick={() => void removeCsvRow(r.id)}>Delete</button></td>
+            </tr>)}</tbody>
+          </table>
+        </div> : <p className="empty">No CSV rows loaded. Click "Sync Memory &amp; CSV" or upload a CSV above.</p>}
+      </section>
+    </div>
+  );
+}
+
 export function Business({state, controller}) {
-  const Panel = {overview: BusinessOverview, leads: Leads, tasks: Tasks, followups: Followups, ads: Ads, skills: Skills}[state.section];
+  const Panel = {overview: BusinessOverview, leads: Leads, tasks: Tasks, followups: Followups, ads: Ads, data: MemoryAndCsv, skills: Skills}[state.section];
   return <div className="workspace-page">
     <PageTitle icon={BriefcaseBusiness} title="Business" />
     <nav aria-label="Business sections" className="business-tabs">

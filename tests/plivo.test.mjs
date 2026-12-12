@@ -116,3 +116,35 @@ test('plivoDial validates E.164 phone number and posts to Plivo Call API', async
   assert.equal(out.callUuid, 'call-uuid-1');
   assert.match(calledUrl, /\/Account\/MA123\/Call\/$/);
 });
+
+import {parseCSVText} from '../lib/csv.js';
+import {speak as voiceSpeak, transcribe as voiceTranscribe} from '../lib/maya.js';
+
+test('parseCSVText parses headers and quoted rows safely', () => {
+  const rows = parseCSVText('Name,City,Budget\n"Pankaj Sharma","Toronto, ON",2500\nNola,Calgary,1800');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].Name, 'Pankaj Sharma');
+  assert.equal(rows[0].City, 'Toronto, ON');
+  assert.equal(rows[1].Budget, '1800');
+});
+
+test('Deepgram STT and TTS work when voiceProvider is deepgram', async t => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+
+  globalThis.fetch = async url => {
+    if (String(url).includes('/v1/speak')) {
+      return new Response(new Uint8Array([1, 2, 3, 4]), {status: 200, headers: {'Content-Type': 'audio/mpeg'}});
+    }
+    return new Response(JSON.stringify({
+      results: {channels: [{alternatives: [{transcript: 'Hey Pankaj'}]}]}
+    }), {status: 200});
+  };
+
+  const creds = {deepgramKey: 'dg-test', deepgramVoice: 'aura-2-thalia-en', voiceProvider: 'deepgram'};
+  const audio = await voiceSpeak(creds, 'Hello');
+  assert.equal(audio.value.length, 4);
+
+  const stt = await voiceTranscribe(creds, new File([new Uint8Array([1, 2])], 'clip.webm', {type: 'audio/webm'}));
+  assert.equal(stt.value.transcript, 'Hey Pankaj');
+});

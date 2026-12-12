@@ -57,10 +57,14 @@ export function createController() {
   let state = {
     data: demoData(), demo: true, page: 'home', section: 'overview', chat: [],
     voiceState: 'idle', busy: false, useWeb: false, notice: '', providerResult: null,
-    filter: 'All', dialog: null, choices: [], loginBusy: false, loginError: ''
+    filter: 'All', dialog: null, choices: [], loginBusy: false, loginError: '',
+    pendingCall: null, pendingEmailDelete: null
   };
   let token = '', epoch = 0, loginAttempt = 0, refreshAttempt = 0, playbackRequest = 0;
   let completionTimer, audioCache;
+  const SESSION_KEY = 'maya_session';
+  const saveSession = (tok, wid) => { try { localStorage?.setItem(SESSION_KEY, JSON.stringify({token: tok, workspaceId: wid})); } catch {} };
+  const clearSession = () => { try { localStorage?.removeItem(SESSION_KEY); } catch {} };
   const listeners = new Set();
   const signalListeners = new Set();
 
@@ -212,7 +216,8 @@ export function createController() {
       change({
         chat: [...state.chat, {id: makeId(), text: response.answer, citations: response.citations, web}],
         busy: false,
-        pendingCall: response.callProposal || null
+        pendingCall: response.callProposal || null,
+        pendingEmailDelete: response.emailDeleteProposal || null
       });
       setStatus('completed');
       if (spoken && voicePage(state.page) && (state.demo || state.data.connections.voice)) {
@@ -253,20 +258,38 @@ export function createController() {
 
   function signOut() {
     if (token) void api('logout').catch(() => {});
+    clearSession();
     loginAttempt++;
     clearConversation();
     token = '';
     change({data: demoData(), demo: true, page: 'home', section: 'overview', dialog: null,
-      choices: [], loginBusy: false, loginError: '', filter: 'All', providerResult: null});
+      choices: [], loginBusy: false, loginError: '', filter: 'All', providerResult: null,
+      pendingCall: null, pendingEmailDelete: null});
   }
 
   async function pickWorkspace(workspace, attempt) {
     const snapshot = await api('snapshot', {workspace_id: workspace.id});
     if (loginAttempt !== attempt) return;
+    saveSession(token, workspace.id);
     clearConversation();
     change({data: snapshot, demo: false, page: snapshot.role === 'customer' ? 'assistant' : 'home',
       dialog: null, choices: [], loginBusy: false, loginError: '', filter: 'All', providerResult: null});
   }
+
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(SESSION_KEY) : null;
+    const saved = raw ? JSON.parse(raw) : null;
+    if (saved?.token && saved?.workspaceId) {
+      token = saved.token;
+      const attempt = ++loginAttempt;
+      void request('snapshot', {workspace_id: saved.workspaceId}, token).then(snapshot => {
+        if (loginAttempt !== attempt) return;
+        change({data: snapshot, demo: false, page: snapshot.role === 'customer' ? 'assistant' : 'home'});
+      }).catch(() => {
+        if (loginAttempt === attempt) { token = ''; clearSession(); }
+      });
+    }
+  } catch { clearSession(); }
 
   function closeDialog() {
     loginAttempt++;
@@ -406,6 +429,26 @@ export function createController() {
           chat: [...state.chat, {id: makeId(), text: `Call initiated to ${res.to} (Call ID: ${res.callUuid || 'queued'}).`}]
         });
       });
+    },
+    cancelEmailDelete() {
+      change({pendingEmailDelete: null});
+    },
+    confirmEmailDelete(messageId) {
+      return safely(async () => {
+        if (state.demo) throw new Error('Sign in to manage Gmail.');
+        await api('gmail_trash', {message_id: messageId, confirm: true});
+        change({
+          pendingEmailDelete: null,
+          chat: [...state.chat, {id: makeId(), text: 'Email moved to Trash.'}]
+        });
+      });
+    },
+    async workspaceTool(action, payload = {}) {
+      if (state.demo) throw new Error('Sign in to manage workspace data.');
+      const current = epoch;
+      const response = await api(action, payload);
+      if (current !== epoch) throw new Error('The workspace changed.');
+      return response;
     },
     async followup(action, payload = {}) {
       if (state.demo) throw new Error('Sign in to manage follow-ups.');

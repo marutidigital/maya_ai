@@ -1,5 +1,6 @@
 import {clean, uuid, credentials, signatureOK, safeContext, summarize, CHANNELS, STAGES} from '../lib/core.js';
-import {ads, calendar, gmail, b4uConversations, b4uMessages, b4uSend} from '../lib/providers.js';
+import {ads, calendar, gmail, b4uConversations, b4uMessages, b4uSend, db} from '../lib/providers.js';
+import {parseCSVText} from '../lib/csv.js';
 import {composioStatus, composioConnect, composioExecute} from '../lib/composio.js';
 import {plivoDial} from '../lib/plivo.js';
 import {createStore} from '../lib/store.js';
@@ -105,8 +106,8 @@ export function createHandler(store = createStore(), followups, skills) {
       if (isFollowupAction(action)) return res.json(await followupRequest(followups,scope,body));
       const c = credentials(id);
       if (isSkillAction(action)) return res.json(await skillRequest(skills,scope,membership,c,body));
-      const voiceIn = Boolean(enabled('voice') && (write || customer) && c.elevenKey);
-      const voiceOut = Boolean(enabled('voice') && c.elevenKey && c.elevenVoice);
+      const voiceIn = Boolean(enabled('voice') && (write || customer) && (c.elevenKey || c.deepgramKey));
+      const voiceOut = Boolean(enabled('voice') && ((c.elevenKey && c.elevenVoice) || c.deepgramKey));
       const ai = hasAiProvider(c);
       const search = enabled('web_search') && write;
       const use = (operation, run) => metered(store, scope, operation, run);
@@ -130,6 +131,36 @@ export function createHandler(store = createStore(), followups, skills) {
       }
       if (action === 'assistant') {
         const question = clean(body.question, 2000);
+        if (!customer && write && /^(?:remember(?:\s+that)?|save\s+memory)\s+(.+)/i.test(question)) {
+          const content = clean(question.replace(/^(?:remember(?:\s+that)?|save\s+memory)\s+/i, ''), 500);
+          await db('workspace_memories', null, {
+            method: 'POST', service: true, prefer: 'return=minimal',
+            body: {workspace_id: id, content}
+          });
+          return res.json({answer: `Saved to custom memory: "${content}".`, mode: 'memory-saved'});
+        }
+        if (!customer && role === 'owner' && enabled('email') && (c.composioKey || c.googleAccessToken) &&
+            /\b(delete|trash|remove)\b.*\b(email|gmail|mail)\b/i.test(question)) {
+          if (c.composioKey) {
+            const d = await composioExecute(c, {workspaceId: id, slug: 'GMAIL_FETCH_EMAILS', args: {max_results: 10}}).catch(() => null);
+            const msgs = d?.messages || [];
+            const qLower = question.toLowerCase();
+            const match = msgs.find(m =>
+              (m.subject && qLower.includes(String(m.subject).toLowerCase().slice(0, 20))) ||
+              (m.sender && qLower.includes(String(m.sender).toLowerCase().split('<')[0].trim()))
+            ) || msgs[0];
+            if (match?.id || match?.messageId) {
+              const messageId = match.id || match.messageId;
+              const subject = String(match.subject || 'Selected email').slice(0, 180);
+              const from = String(match.sender || match.from || '').slice(0, 120);
+              return res.json({
+                answer: `Ready to move "${subject}" (${from}) to Gmail Trash. Confirm below to delete it.`,
+                mode: 'email-delete-proposal',
+                emailDeleteProposal: {messageId, subject, from}
+              });
+            }
+          }
+        }
         if (!customer && role === 'owner' && enabled('calls')) {
           const callMatch = question.match(/\bcall\s+(\+?[0-9][0-9\s()-]{6,18}[0-9])\b(?:\s+(?:and\s+|to\s+)?(.+))?/i);
           if (callMatch) {
@@ -179,7 +210,14 @@ export function createHandler(store = createStore(), followups, skills) {
             : safeContext(await contextData());
           if (!customer && write) {
             const live = {};
-            const tasks = [];
+            const tasks = [
+              db(`workspace_memories?workspace_id=eq.${id}&select=content&order=created_at.desc&limit=25`, null, {service: true})
+                .then(rows => { if (rows.length) context.customMemory = rows.map(r => r.content); })
+                .catch(() => {}),
+              db(`workspace_csv_rows?workspace_id=eq.${id}&select=dataset_name,row_data&order=created_at.desc&limit=50`, null, {service: true})
+                .then(rows => { if (rows.length) context.csvData = rows.map(r => r.row_data); })
+                .catch(() => {})
+            ];
             if (/\b(email|gmail|mail)\b/i.test(question) && enabled('email') && (c.googleAccessToken || c.composioKey)) {
               tasks.push((async () => {
                 if (c.googleAccessToken) return gmail(c);
@@ -251,6 +289,57 @@ export function createHandler(store = createStore(), followups, skills) {
           authConfigId: body.auth_config_id,
           callbackUrl: body.callback_url
         }));
+      }
+      if (action === 'gmail_trash' && role === 'owner' && enabled('email')) {
+        if (body.confirm !== true) return fail(res, 400, 'Explicit owner confirmation is required to delete an email.');
+        if (!c.composioKey) return fail(res, 503, 'Gmail delete requires Composio OAuth.');
+        const messageId = clean(body.message_id, 120);
+        await composioExecute(c, {workspaceId: id, slug: 'GMAIL_MOVE_TO_TRASH', args: {message_id: messageId}});
+        return res.json({ok: true, messageId});
+      }
+      if (action === 'memory_list' && !customer) {
+        const rows = await db(`workspace_memories?workspace_id=eq.${id}&select=id,content,created_at&order=created_at.desc&limit=50`, null, {service: true});
+        return res.json({memories: rows});
+      }
+      if (action === 'memory_add' && write) {
+        const content = clean(body.content, 500);
+        const [row] = await db('workspace_memories', null, {
+          method: 'POST', service: true, body: {workspace_id: id, content}
+        });
+        return res.json({memory: row});
+      }
+      if (action === 'memory_delete' && write && uuid(body.id)) {
+        await db(`workspace_memories?workspace_id=eq.${id}&id=eq.${body.id.toLowerCase()}`, null, {
+          method: 'DELETE', service: true, prefer: 'return=minimal'
+        });
+        return res.json({ok: true});
+      }
+      if (action === 'csv_list' && !customer) {
+        const rows = await db(`workspace_csv_rows?workspace_id=eq.${id}&select=id,dataset_name,row_data,created_at&order=created_at.desc&limit=200`, null, {service: true});
+        return res.json({rows});
+      }
+      if (action === 'csv_upload' && write) {
+        const dataset = body.dataset_name ? clean(body.dataset_name, 80) : 'default';
+        const parsed = parseCSVText(clean(body.csv, 50000), 200);
+        if (!parsed.length) return fail(res, 400, 'CSV must include a header row and at least one data row.');
+        const inserted = await db('workspace_csv_rows', null, {
+          method: 'POST',
+          service: true,
+          body: parsed.map(row_data => ({workspace_id: id, dataset_name: dataset, row_data}))
+        });
+        return res.json({ok: true, count: inserted.length});
+      }
+      if (action === 'csv_row_delete' && write && uuid(body.id)) {
+        await db(`workspace_csv_rows?workspace_id=eq.${id}&id=eq.${body.id.toLowerCase()}`, null, {
+          method: 'DELETE', service: true, prefer: 'return=minimal'
+        });
+        return res.json({ok: true});
+      }
+      if (action === 'csv_clear' && write) {
+        await db(`workspace_csv_rows?workspace_id=eq.${id}`, null, {
+          method: 'DELETE', service: true, prefer: 'return=minimal'
+        });
+        return res.json({ok: true});
       }
       if (action === 'plivo_call' && role === 'owner' && enabled('calls')) {
         if (body.consent !== true) return fail(res, 400, 'Recipient consent confirmation is required before calling.');

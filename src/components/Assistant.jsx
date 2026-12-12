@@ -185,6 +185,19 @@ function Conversation({state, controller, assistant}) {
         )) : <p className="empty-conversation">Your conversation will appear here.</p>}
         {state.busy ? <span className="pending">{voiceLabels[state.voiceState]}…</span> : null}
       </div>
+      {state.pendingEmailDelete ? <div className="approval-list">
+        <div className="approval-item call-proposal">
+          <div className="grow">
+            <strong>Confirm Move Email to Trash</strong>
+            <p>{state.pendingEmailDelete.subject} ({state.pendingEmailDelete.from})</p>
+          </div>
+          <div className="panel-actions">
+            <button type="button" className="button primary" disabled={state.busy}
+              onClick={() => void controller.confirmEmailDelete(state.pendingEmailDelete.messageId)}>Delete Email</button>
+            <button type="button" className="button secondary" onClick={controller.cancelEmailDelete}>Cancel</button>
+          </div>
+        </div>
+      </div> : null}
       {state.pendingCall ? <div className="approval-list">
         <CallProposalCard proposal={state.pendingCall} controller={controller} busy={state.busy} />
       </div> : null}
