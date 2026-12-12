@@ -1,38 +1,115 @@
--- Apply once to a NEW dedicated Supabase project, after review. No service key in clients.
-begin;
-create table public.workspaces(id uuid primary key default gen_random_uuid(),name text not null,industry text not null default 'general',timezone text not null default 'America/Toronto',currency text not null default 'CAD',assistant_name text not null default 'JARVIS',modules text[] not null default array['inbox','crm','tasks','voice','ads','email','calendar'],created_at timestamptz not null default now());
-create table public.memberships(workspace_id uuid references public.workspaces on delete cascade,user_id uuid references auth.users on delete cascade,role text not null check(role in ('owner','staff','viewer')),primary key(workspace_id,user_id));
-create table public.leads(id uuid primary key default gen_random_uuid(),workspace_id uuid not null references public.workspaces on delete cascade,name text not null,channel text not null check(channel in ('WhatsApp','Facebook','Instagram','Email','Phone','Website')),requirement text not null,stage text not null default 'New' check(stage in ('New','Qualified','Quoted','Won','Lost')),score int not null default 0 check(score between 0 and 100),created_at timestamptz not null default now());
-create table public.messages(id uuid primary key default gen_random_uuid(),workspace_id uuid not null references public.workspaces on delete cascade,channel text not null check(channel in ('WhatsApp','Facebook','Instagram','Email','Phone','Website')),external_id text not null,sender text not null,body text not null,direction text not null check(direction in ('in','out')),read boolean not null default false,created_at timestamptz not null default now(),unique(workspace_id,channel,external_id));
-create table public.tasks(id uuid primary key default gen_random_uuid(),workspace_id uuid not null references public.workspaces on delete cascade,title text not null,due_at timestamptz,done boolean not null default false,created_at timestamptz not null default now());
-create index leads_workspace_created on public.leads(workspace_id,created_at desc);
-create index messages_workspace_created on public.messages(workspace_id,created_at desc);
-create index tasks_workspace_created on public.tasks(workspace_id,created_at desc);
-create index memberships_user on public.memberships(user_id);
-alter table public.workspaces enable row level security;
-alter table public.memberships enable row level security;
-alter table public.leads enable row level security;
-alter table public.messages enable row level security;
-alter table public.tasks enable row level security;
-revoke all on public.workspaces,public.memberships,public.leads,public.messages,public.tasks from anon,authenticated;
-grant select on public.workspaces,public.memberships,public.leads,public.messages,public.tasks to authenticated;
-grant insert(workspace_id,name,channel,requirement,score,stage) on public.leads to authenticated;
-grant update(stage) on public.leads to authenticated;
-grant update(read) on public.messages to authenticated;
-grant insert(workspace_id,title,due_at) on public.tasks to authenticated;
-grant update(done) on public.tasks to authenticated;
-grant all on public.workspaces,public.memberships,public.leads,public.messages,public.tasks to service_role;
-create policy membership_self on public.memberships for select to authenticated using(user_id=(select auth.uid()));
-create policy workspace_member on public.workspaces for select to authenticated using(exists(select 1 from public.memberships m where m.workspace_id=workspaces.id and m.user_id=(select auth.uid())));
--- Membership row is only readable by its own user; no recursion. Module checks apply at RLS level for writes.
-do $$ declare tbl text; mdl text; begin
-  foreach tbl in array array['leads','messages','tasks'] loop
-    mdl:=case tbl when 'leads' then 'crm' when 'messages' then 'inbox' else 'tasks' end;
-    execute format('create policy tenant_read on public.%I for select to authenticated using(exists(select 1 from public.memberships m where m.workspace_id=%I.workspace_id and m.user_id=(select auth.uid())))',tbl,tbl);
-    execute format('create policy tenant_update on public.%I for update to authenticated using(exists(select 1 from public.memberships m join public.workspaces w on w.id=m.workspace_id where m.workspace_id=%I.workspace_id and m.user_id=(select auth.uid()) and m.role in (''owner'',''staff'') and %L=any(w.modules))) with check(exists(select 1 from public.memberships m join public.workspaces w on w.id=m.workspace_id where m.workspace_id=%I.workspace_id and m.user_id=(select auth.uid()) and m.role in (''owner'',''staff'') and %L=any(w.modules)))',tbl,tbl,mdl,tbl,mdl);
-    if tbl <> 'messages' then
-      execute format('create policy tenant_insert on public.%I for insert to authenticated with check(exists(select 1 from public.memberships m join public.workspaces w on w.id=m.workspace_id where m.workspace_id=%I.workspace_id and m.user_id=(select auth.uid()) and m.role in (''owner'',''staff'') and %L=any(w.modules)))',tbl,tbl,mdl);
-    end if;
-  end loop;
-end $$;
-commit;
+-- Initial schema for a new dedicated MAYA MariaDB/MySQL database.
+-- Run as the database operator. The web server does not run migrations.
+CREATE TABLE IF NOT EXISTS users (
+  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  email VARCHAR(254) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+  password_hash VARCHAR(160) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  disabled BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS workspaces (
+  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  name VARCHAR(150) NOT NULL,
+  industry VARCHAR(80) NOT NULL DEFAULT 'general',
+  timezone VARCHAR(80) NOT NULL DEFAULT 'America/Toronto',
+  currency CHAR(3) NOT NULL DEFAULT 'CAD',
+  assistant_name VARCHAR(80) NOT NULL DEFAULT 'MAYA',
+  modules JSON NOT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  CHECK (JSON_TYPE(modules) = 'ARRAY')
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS memberships (
+  workspace_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  user_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  role ENUM('owner','staff','viewer','customer') NOT NULL,
+  PRIMARY KEY (workspace_id, user_id),
+  KEY memberships_user (user_id, workspace_id),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash BINARY(32) PRIMARY KEY,
+  user_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  expires_at DATETIME(3) NOT NULL,
+  KEY sessions_expiration (expires_at),
+  KEY sessions_user (user_id),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS login_windows (
+  subject_hash BINARY(32) NOT NULL,
+  window_start BIGINT UNSIGNED NOT NULL,
+  attempts SMALLINT UNSIGNED NOT NULL,
+  PRIMARY KEY (subject_hash, window_start),
+  KEY login_windows_start (window_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS leads (
+  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  workspace_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  channel ENUM('WhatsApp','Facebook','Instagram','Email','Phone','Website') NOT NULL,
+  requirement TEXT NOT NULL,
+  stage ENUM('New','Qualified','Quoted','Won','Lost') NOT NULL DEFAULT 'New',
+  score TINYINT UNSIGNED NOT NULL DEFAULT 0 CHECK (score <= 100),
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  KEY leads_workspace_created (workspace_id, created_at, id),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS messages (
+  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  workspace_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  channel ENUM('WhatsApp','Facebook','Instagram','Email','Phone','Website') NOT NULL,
+  external_id VARBINARY(800) NOT NULL,
+  sender VARCHAR(200) NOT NULL,
+  body TEXT NOT NULL,
+  direction ENUM('in','out') NOT NULL,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  UNIQUE KEY messages_external_id (workspace_id, channel, external_id),
+  KEY messages_workspace_created (workspace_id, created_at, id),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  workspace_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  title VARCHAR(250) NOT NULL,
+  due_at DATETIME(3) NULL,
+  done BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  KEY tasks_workspace_created (workspace_id, created_at, id),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS provider_limits (
+  workspace_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  operation ENUM('assistant','web_search','transcribe','speak') NOT NULL,
+  daily_attempts SMALLINT UNSIGNED NOT NULL CHECK (daily_attempts <= 10000),
+  member_attempts_per_minute TINYINT UNSIGNED NOT NULL CHECK (member_attempts_per_minute BETWEEN 1 AND 60),
+  PRIMARY KEY (workspace_id, operation),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS provider_requests (
+  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  workspace_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  member_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  operation ENUM('assistant','web_search','transcribe','speak') NOT NULL,
+  started_at DATETIME(3) NOT NULL,
+  outcome ENUM('reserved','succeeded','failed') NOT NULL DEFAULT 'reserved',
+  units BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  KEY requests_workspace_time (workspace_id, operation, started_at),
+  KEY requests_member_time (workspace_id, operation, member_id, started_at),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+  FOREIGN KEY (member_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS maya_schema (
+  version INT UNSIGNED PRIMARY KEY
+) ENGINE=InnoDB;
+INSERT INTO maya_schema(version) VALUES (1) ON DUPLICATE KEY UPDATE version=1;

@@ -1,0 +1,8 @@
+# Skill engine live acceptance
+
+- Provision a dedicated preview with MariaDB migration 003 and updated grants. Verify owner, staff and customer roles in two synthetic workspaces. Test disable, archive and rollback on the preview only.
+- Point the private briefing cron at the preview database. Test workspaces with different time zones, restart recovery, emergency pause and next-day generation. Test the explicit refresh after a workspace setting or record changes.
+- Configure a test OpenAI model and quota plus an optional supervisor model. Verify Hindi, English and Hinglish, missing facts, interrupted or ambiguous transcript text and unauthorized discounts. Confirm provider token receipts with published pricing. [OpenAI structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+- Check read-only Meta insights, Gmail and Calendar scopes before activation. Compare Ads metrics with a verified attribution window and reconciled bookings and profit. The Google Ads skill currently accepts verified figures from an operator. [Meta Insights API](https://developers.facebook.com/docs/marketing-api/insights/) · [Google Ads conversion reporting](https://developers.google.com/google-ads/api/docs/conversions/reporting)
+- Verify the existing ElevenLabs transcription and playback on a physical Android device. Enabling the voice call preparation skill gives an operator a script. Live telephony and outbound WhatsApp need approved provider setups, consent and durable delivery verification.
+- Keep B4U.Chat production message routing, WABA subscriptions and webhooks intact. Use a signed test forwarder for an isolated WhatsApp account through the existing integration contract.

@@ -4,7 +4,7 @@
 One voice-controlled AI business assistant for many companies. The owner sees one dashboard and decides how to act on leads, tasks, ads and communications. Guruji Travel is the first demonstration workspace. Potential industry packs include travel, clinics, schools, hotels, e-commerce and agencies.
 
 ## Personas and permissions
-Owner: read, configure, approve high-impact actions; staff: operate assigned records under tenant policies; viewer: read only; platform operator: provision and support tenants using tightly controlled administration. Current RLS grants staff access to all workspace records; assigned-record access and admin UI are planned. Customer members can use the public-knowledge assistant when enabled.
+Owner: read, configure, approve high-impact actions; staff: operate assigned records under tenant policies; viewer: read only; platform operator: provision and support tenants using tightly controlled administration. Current workspace authorization lets staff read workspace records; assigned-record access and admin UI are planned. Customer members can use the public-knowledge assistant when enabled.
 
 ## Modules
 - Inbox: WhatsApp, Messenger, Instagram comments/DMs, email, calls, web leads; normalize external IDs, maintain threads and channel windows.

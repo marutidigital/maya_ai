@@ -1,0 +1,30 @@
+-- Optional narrow runtime privileges for hosts that allow separate database accounts.
+-- Replace maya_db and maya_runtime with the assigned MAYA-only database and app user.
+-- The operator account imports the schema and provisions users separately.
+-- GRANT SELECT ON maya_db.maya_schema TO 'maya_runtime'@'localhost';
+-- GRANT SELECT ON maya_db.users TO 'maya_runtime'@'localhost';
+-- GRANT SELECT ON maya_db.workspaces TO 'maya_runtime'@'localhost';
+-- GRANT SELECT ON maya_db.memberships TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, DELETE ON maya_db.sessions TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE ON maya_db.login_windows TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE (stage) ON maya_db.leads TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE (done) ON maya_db.tasks TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE (is_read) ON maya_db.messages TO 'maya_runtime'@'localhost';
+-- GRANT SELECT ON maya_db.provider_limits TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE (outcome, units) ON maya_db.provider_requests TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, UPDATE (mode, paused) ON maya_db.automation_controls TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE (title, due_at, payload_hash, status, approved_by, review_note) ON maya_db.followup_proposals TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE (available_at, state, lease_id, lease_until, attempts, task_id, result_code, completed_at) ON maya_db.followup_jobs TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT ON maya_db.followup_audit TO 'maya_runtime'@'localhost';
+
+-- GRANT SELECT, INSERT, UPDATE ON maya_db.workspace_skills TO 'maya_runtime'@'localhost';
+-- GRANT SELECT ON maya_db.skill_versions TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE ON maya_db.skill_executions TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE ON maya_db.skill_feedback TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE ON maya_db.skill_briefings TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, UPDATE ON maya_db.skill_briefing_schedule TO 'maya_runtime'@'localhost';
+
+-- GRANT SELECT, INSERT, UPDATE (id, filename, content, row_count, customer_visible), DELETE ON maya_db.maya_csv TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE (notes) ON maya_db.maya_memory TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE (pending_hash, pending_expiry, connection_id, account_email, sealed_token), DELETE ON maya_db.maya_gmail TO 'maya_runtime'@'localhost';
+-- GRANT SELECT, INSERT, UPDATE (outcome) ON maya_db.maya_gmail_audit TO 'maya_runtime'@'localhost';

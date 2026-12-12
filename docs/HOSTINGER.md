@@ -1,21 +1,22 @@
-# Hostinger phone pilot
+# Hostinger setup
 
-Create a dedicated **Web App** on an included Hostinger plan. The Node.js server serves the demo, PWA and the authenticated `/api/jarvis` route. It does not require Vercel. For a new site, use its assigned HTTPS preview hostname before connecting a branded domain.
+Import the dedicated private MAYA GitHub repository as a Node.js **Web App**. For a pilot, select the reviewed branch and use an assigned HTTPS hostname. The backend can run as a standalone Node.js service.
 
 | Setting | Value |
 |---|---|
-| Source | Dedicated MAYA repository or source ZIP with package.json at its root |
-| Framework | Other |
-| Node.js version | 22.x |
-| Package manager | npm |
-| Build / output directory | Leave empty |
-| Entry file | `server.mjs` |
-| Environment | `NODE_ENV=production` for standalone production binding |
+| Framework | **Other** |
+| Node.js version | **22.x** |
+| Package manager | **npm** |
+| Root directory | Repository root |
+| Build command | **`npm run build`**. Vite compiles the React frontend into `dist/`. |
+| Output directory | Leave blank for the Node.js server. It serves `dist/` from the project root. |
+| Entry file | **`server.mjs`** |
+| Environment | **`NODE_ENV=production`** |
 
-Create the separate Supabase project and use the SQL and workspace provisioning steps in [Database setup](DATABASE.md). Add the variables from [provider configuration](DEPLOYMENT.md#vercel-setup-for-b4u-maya) in the **MAYA Web App → Settings → Environment Variables** panel instead of Vercel. Add keys directly to that server environment. For API testing, verify `POST /api/jarvis` with `{"action":"health"}` and check the page title, TLS, microphone permissions and demo on the phone. The health response distinguishes an app with a live Supabase configuration from the demo.
+Create a dedicated MySQL database in **MAYA Web App → Databases**. Apply [database/schema.sql](../database/schema.sql) and follow [database setup](DATABASE.md) for the first owner. Enter database and provider settings under the MAYA site's **Environment Variables** using the [server configuration](DEPLOYMENT.md). Restart the app after changing variables.
 
-Hostinger Web and Cloud database hosting supplies MySQL. MAYA currently uses Supabase Auth, Postgres, row-level security and quota functions. Keep the separate Supabase project for the pilot. Hosting the entire stack on Hostinger would require a VPS with PostgreSQL and the Supabase services, or a separately designed MySQL backend with equivalent authorization, quota and isolation tests.
+Verify the page loads over HTTPS, then send a POST to `/api/jarvis` with `{"action":"health"}`. A healthy live setup returns `{"ok":true,"liveConfigured":true}`. Sign in with the provisioned owner and verify that a lead or task survives a refresh. Check the voice path with a test account and synthetic question after provider keys are available.
 
-The hosting provider does not grant Google or Meta assets. Configure owner-driven OAuth with a callback on a stable HTTPS origin and add scopes per feature. Use read access for the first integrations. The platform roadmap lists the requested products and approvals.
+Hostinger runs MariaDB for its MySQL service on Web and Cloud plans. Google and Meta authorization uses separate OAuth app configuration on a stable HTTPS origin.
 
-References [Hostinger Node.js applications](https://www.hostinger.com/support/how-to-deploy-a-nodejs-website-in-hostinger/) · [Hostinger database support](https://www.hostinger.com/support/which-databases-and-data-tools-are-supported-at-hostinger/).
+References [Hostinger Node.js apps](https://www.hostinger.com/support/how-to-deploy-a-nodejs-website-in-hostinger/) · [Hostinger MySQL setup](https://www.hostinger.com/support/connecting-a-hostinger-mysql-database-to-a-node-js-application/).

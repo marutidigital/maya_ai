@@ -1,20 +1,39 @@
-# Supabase setup
+# MAYA on MariaDB or MySQL
 
-Use a separate Supabase project with the Data API enabled. In its SQL Editor, review and run [database/schema.sql](../database/schema.sql) on a new project, then apply [the MAYA migration](../supabase/migrations/20261211162209_maya_voice_search_access.sql). For an existing isolated MAYA foundation, apply only the unapplied migration. It changes the default assistant label to MAYA and updates existing workspaces that still use JARVIS. Custom labels are preserved. Record the SQL in the project's migration history if using the Supabase CLI.
+Create a new MAYA-only database. Import [database/schema.sql](../database/schema.sql) from phpMyAdmin or with your MariaDB/MySQL client. Then import [migration 002](../database/migrations/002_followup_controls.sql), [migration 003](../database/migrations/003_skill_engine.sql), and [migration 004](../database/migrations/004_maya_mvp.sql) before provisioning accounts. Apply outstanding numbered migrations and refresh runtime grants on an existing MAYA database. The server checks readiness and the web process leaves migration execution to the database operator. Import into an empty MAYA database for a new installation. Back up existing data before applying future migrations.
 
-Create confirmed users in Supabase Auth. Use [database/provision.sql](../database/provision.sql) as a commented template to insert workspace metadata, explicit memberships and provider limits. Modules are per workspace. `web_search` and `customer_voice` are opt-in. The onboarding SQL should be run only by project operators.
+## First owner account
 
-| Member role | Access |
+Use Node.js 22 in the repository. The provisioning command accepts the password over standard input and writes a restricted SQL file outside the repository. It prints the workspace ID. Import the generated SQL with the database operator account. Remove the temporary file after importing it.
+
+For example, from zsh on macOS:
+
+```sh
+mayafile="$(mktemp -d)/maya-owner.sql"
+read -rs 'mayapass?Choose a MAYA password (minimum 15 characters): '
+printf '\n'
+printf '%s\n' "$mayapass" | npm run db:provision -- workspace \
+  --name "Your business" --email "owner@example.com" --output "$mayafile"
+unset mayapass
+printf 'Import %s into the MAYA database.\n' "$mayafile"
+```
+
+Replace the business name and email. Use the emitted workspace ID in the tenant provider configuration. Workspace provisioning gives the initial owner an editable configuration and conservative provider quotas. Optional arguments include `--timezone`, `--currency`, `--industry`, and `--modules`. To allow end-customer accounts, include `customer_voice` with your list of modules.
+
+Use `db:provision -- member --workspace <uuid> --email <email> --role <role> --output <path>` with the same hidden password input for a new account. Use `reset-password` with `--email` and `--output` to replace a password hash and revoke that user's sessions. Use [operator examples](../database/provision.sql) to link existing users or disable an account. The generated SQL contains a password hash. Keep it private.
+
+| Role | Access |
 |---|---|
-| Owner | Workspace data and writes, assistant and search where enabled, provider usage totals |
-| Staff | Workspace data and permitted writes, assistant and search where enabled |
-| Viewer | Workspace reads, local assistant summary and permitted speech playback |
-| Customer | Workspace identity and public-knowledge assistant when enabled |
+| Owner | Workspace operations and provider usage |
+| Staff | Workspace operations with module restrictions |
+| Viewer | Workspace reads and permitted speech playback |
+| Customer | Workspace identity and public-knowledge assistant if enabled |
 
-Supabase verifies user tokens. Application code looks up memberships by authenticated user and workspace ID. RLS separately enforces access to records and restricts writes by role and module. Customer memberships allow direct Data API access to their workspace metadata and own membership. Inboxes, leads and tasks are excluded. Signed bridge ingestion uses the server-only secret key to insert deduplicated inbound messages after workspace and inbox module checks.
+MAYA's backend authenticates opaque tokens against the `sessions` table. Tenant queries verify the active session, matching membership and applicable role in SQL. Customer accounts cannot read operational records. On plans with custom grants, use [runtime grants](../database/runtime-grants.sql) and keep provisioning authority in a separate database account. On any plan, the MAYA app should have a database account scoped to its own database. Browser clients connect to the MAYA API only.
 
-`provider_limits` configures a UTC-day attempt cap per tenant and operation plus a rolling per-member minute cap. `provider_requests` records the reservation, operation, member ID and outcome. Quota reservations serialize on the workspace-operation row and fail closed if no rule is provisioned. Audit rows omit prompts, transcripts, messages and credentials. The browser roles have no direct access to these tables or RPCs. A service RPC rechecks membership and role for reservations and owner aggregates.
+Provider limits use a per-workspace, per-operation UTC-day cap and a rolling one-minute member cap. Reservations lock the corresponding quota row in an InnoDB transaction. Failed or incomplete calls keep their reservations. The ledger stores usage metadata without prompts or audio. Review retention for expired sessions, login windows and provider outcomes. For expired sessions and old login buckets, an operator can periodically run:
 
-Local verification uses disposable PostgreSQL and synthetic roles. Before production, verify the configured Auth gateway and direct PostgREST grants with two separate workspaces and owner, viewer and customer accounts. Run database advisors on the isolated Supabase project and define a retention schedule for audit metadata.
-
-Reference [Supabase row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security).
+```sql
+DELETE FROM sessions WHERE expires_at <= UTC_TIMESTAMP(3);
+DELETE FROM login_windows WHERE window_start < FLOOR(UNIX_TIMESTAMP()/60) - 1440;
+```

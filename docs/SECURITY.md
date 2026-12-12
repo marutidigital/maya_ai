@@ -1,6 +1,6 @@
 # Security and release gates
 
-The browser holds an in-memory Supabase sign-in token. The server verifies identity and explicit membership for each live request. Database RLS checks workspace identity and role independently. Trusted bridge events are signed per workspace and deduplicated. Browser roles cannot invoke the service-only usage functions.
+The browser keeps an opaque session token in memory. The server stores only a hash of that token and verifies expiry and account state at each request. Passwords use salted scrypt. Database queries include active session and workspace membership checks. Tenant roles and modules govern access. Concurrent login attempts are limited per account and across the app before password verification. Sign-out revokes the session. Signed bridge events use a separate secret per workspace. The internal follow-up worker only accepts owner-approved payload hashes and rechecks workspace mode, current owner authority and lead state before each write.
 
 OpenAI and ElevenLabs keys stay on the server. Provider errors are reported without returning provider bodies. The usage ledger stores identifiers, counts and outcomes. Audio, transcripts and answers are not saved to the MAYA database or service worker cache. Confirm vendor retention and share only information covered by the customer's approval. Public web searches should include public information only.
 

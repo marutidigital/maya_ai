@@ -1,6 +1,6 @@
 # Integration contracts and status
 
-Use independent provider credentials for each workspace. [Vercel setup](DEPLOYMENT.md) lists the implemented fields and scope.
+Use independent provider credentials for each workspace. [Server configuration](DEPLOYMENT.md) lists the implemented fields and scope.
 
 ## WhatsApp through B4U.Chat
 
@@ -34,7 +34,7 @@ Existing code reads the first page of today's campaign insights when a tenant ha
 
 ## Google
 
-The current calendar and Gmail read paths use a short-lived authorized `googleAccessToken`. Calendar returns up to ten upcoming events. Gmail lists up to ten unread IDs and the provider's estimated count. The remaining Google work includes OAuth refresh, Gmail sync, Google Sheets and approved writes. [Google Calendar API](https://developers.google.com/calendar/api/v3/reference/events/list) · [Gmail API](https://developers.google.com/gmail/api/reference/rest/v1/users.messages/list).
+The current calendar and Gmail read paths use a short-lived authorized `googleAccessToken`. Calendar returns up to ten upcoming events. Gmail lists up to ten unread IDs and the provider's estimated count. The delegated Gmail mailbox uses separate OAuth refresh credentials for each connected member. It includes search, read and confirmed Trash. Setup and provider status are in [Maya MVP setup](MAYA_MVP.md). Gmail sync, Google Sheets and other writes are pending. [Google Calendar API](https://developers.google.com/calendar/api/v3/reference/events/list) · [Gmail API](https://developers.google.com/gmail/api/reference/rest/v1/users.messages/list).
 
 ## Telephony, payments and travel
 
